@@ -20,7 +20,7 @@ In scope for the first release (F1 to F4):
 - Statistics view and data export (CSV, Parquet).
 
 Later phases:
-- F5: adaptive drills, Project Gutenberg browser.
+- F5: adaptive drills, Project Gutenberg browser, practice blocks (pomodoro: block and break length, daily goal, break notification, per-block analysis).
 - F6: PDF import.
 - F7: Hungarian text and keyboard layout, release pipeline, installer.
 
@@ -90,22 +90,79 @@ Metrics:
 - Accuracy = correct keystrokes / all keystrokes.
 - Consistency = standard deviation of WPM over full 5 second windows. A partial last window is dropped. Shorter sessions show n/a.
 
+Idle: after 10 s without a keystroke the session closes (see 6.5). The clock does not run while idle.
+
 Display: blinking caret, smooth line scrolling, typed lines fade. A missed space is marked with an underline.
 
 ## 6. Data model (SQLite)
 
-| Table | Columns |
-|---|---|
-| books | id, title, author, lang, source_type, file_hash, imported_at |
-| chapters | id, book_id, idx, title |
-| passages | id, chapter_id, idx, text, char_count |
-| sessions | id, passage_id, started_at, ended_at, wpm, accuracy, mode |
-| keystrokes | session_id, seq, t_ms, pos, expected, typed, correct |
-| progress | book_id, passage_id, char_pos |
+### 6.1 Location and access
 
-Raw keystrokes are the source of truth. Session metrics are stored for fast lists, and can always be recomputed.
+- One file: `typing-trainer.db` in the Tauri app data folder. On Windows this is under `%APPDATA%`, in a folder named after the app identifier (`io.github.maxid8.typingtrainer`). The exact path is logged at startup.
+- `rusqlite` with the `bundled` feature. SQLite is compiled into the app, so there is no system dependency (D7).
+- One connection behind a `Mutex` in Tauri managed state. One user and one window, so no pool is needed.
+- Pragmas at open: `foreign_keys = ON`, `journal_mode = WAL`.
+
+### 6.2 Schema (migration 1)
+
+All tables are created in F2, so later phases only add data, not structure.
+
+| Table | Columns | Notes |
+|---|---|---|
+| books | id PK, title, author, lang, source_type, file_hash UNIQUE, imported_at_ms | `source_type`: `builtin`, `epub`, later `pdf` |
+| chapters | id PK, book_id FK, idx, title | UNIQUE (book_id, idx) |
+| passages | id PK, chapter_id FK, idx, text, char_count | UNIQUE (chapter_id, idx) |
+| sessions | id PK, passage_id FK, start_pos, end_pos, completed, started_at_ms, ended_at_ms, tz_offset_min, duration_ms, wpm, accuracy, consistency NULL, errors, keystroke_count, mode | See 6.3 and 6.5 |
+| keystrokes | session_id FK, seq, t_ms, pos, expected, typed, correct | PK (session_id, seq), `WITHOUT ROWID` |
+| progress | book_id PK FK, passage_id FK, char_pos, updated_at_ms | Used from F3 |
+
+Index: `sessions(started_at_ms)` for the history list.
+
+Raw keystrokes are the source of truth. Session metrics are stored for fast lists, and can always be recomputed from keystrokes.
 
 Analysis views (F4): `v_key_error_rate`, `v_bigram_latency`, `v_daily_trend`, `v_session_fatigue`.
+
+### 6.3 Time values (D9)
+
+- Wall clock times are Unix milliseconds (UTC, INTEGER). The Rust side stamps `ended_at_ms` at save time. `started_at_ms = ended_at_ms - duration_ms`.
+- `tz_offset_min` stores the local UTC offset at save time, sent by the frontend. Time of day analysis (F4) needs local time, and the offset changes with daylight saving.
+- Keystroke `t_ms` is relative to the first keystroke, rounded to whole milliseconds.
+
+### 6.4 Migrations (D8)
+
+- Own minimal runner based on `PRAGMA user_version`. Migrations are an ordered list of SQL scripts embedded in the binary.
+- Each pending migration runs in its own transaction, together with the `user_version` update.
+- Migration 2 seeds the built-in sample passages as one book (`source_type = builtin`). The passages move from the TypeScript file to the Rust seed, and the frontend loads them through a command. This is the same path that EPUB books will use in F3.
+
+### 6.5 Saving a session (D10)
+
+- A session is a continuous run of typing. It closes in four cases:
+  - the passage is finished (`completed = 1`);
+  - Esc is pressed;
+  - no keystroke for 10 s (idle);
+  - the user leaves the Practice view.
+- In the last three cases, the session is cut at the last sentence end. Later keystrokes are dropped. The cursor rewinds to that sentence end, and the view shows a short "paused" note after idle.
+- Nothing is saved if no sentence was finished since `start_pos`.
+- Esc at a sentence end with no new keystrokes restarts the passage from the beginning.
+- The engine builds the payload: keystrokes with `pos < end_pos`, duration up to the last of them, and metrics for that range only.
+- Command `save_session(...)`. One transaction: insert the session row, then all keystrokes with a prepared statement. Any error rolls back everything.
+- Validation before writing: at least one keystroke, `seq` values are 0..n-1, every `typed` and `expected` is one character, `start_pos < end_pos <= char_count`.
+- `mode` is `blocking` for now.
+
+### 6.6 Commands (F2)
+
+| Command | Purpose |
+|---|---|
+| `list_books()` | All books. F2 uses the built-in one. |
+| `list_passages(book_id)` | Passages of a book, in order, with the chapter title. |
+| `save_session(...)` | See 6.5. Returns the new session id. |
+| `list_sessions(limit)` | Newest first, joined with the book title, for the history view. |
+
+### 6.7 UI (F2)
+
+- Two views: Practice and History. A simple tab bar at the top.
+- Sessions are saved automatically (6.5). A small status line shows "saved" or the error.
+- History: date and time, passage source, WPM, accuracy, errors, duration. Newest first, last 100.
 
 ## 7. Statistics and analysis (F4)
 
@@ -121,7 +178,7 @@ Analysis views (F4): `v_key_error_rate`, `v_bigram_latency`, `v_daily_trend`, `v
 
 - Typing engine: Vitest. Fixed timestamps. Tests are checked by breaking the code on purpose.
 - Rust: `cargo test` for the parser, normalizer and chunker. Fixtures are public domain EPUBs from Project Gutenberg.
-- Database: migrations on an empty database. Rollback of `save_session` on error.
+- Database: migrations on an in-memory database (fresh and re-run). Rollback of `save_session` on error. Validation rejects bad input. History order.
 - Manual end-to-end: import, type with errors, check stats, restart, check the bookmark.
 
 ## 9. Privacy

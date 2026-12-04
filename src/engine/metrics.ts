@@ -63,7 +63,7 @@ export interface SessionSummary {
 export function summarize(state: EngineState, nowMs: number): SessionSummary {
   const ms = elapsedMs(state, nowMs);
   return {
-    wpm: wpm(state.pos, ms),
+    wpm: wpm(state.pos - state.startPos, ms),
     accuracy: accuracy(state.keystrokes),
     consistency: consistency(state.keystrokes, ms),
     errors: state.keystrokes.filter((k) => !k.correct).length,

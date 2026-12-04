@@ -1,14 +1,28 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { charStatus, createEngine, isFinished, keyFromEvent, pressKey } from "../engine/typingEngine";
+import {
+  charStatus,
+  createEngine,
+  isFinished,
+  keyFromEvent,
+  pressKey,
+  type EngineState,
+} from "../engine/typingEngine";
 import { elapsedMs, summarize, wpm, accuracy } from "../engine/metrics";
+import { buildSessionPayload, closeSession, type SessionPayload } from "../engine/session";
+import { saveSession } from "../api";
 
 interface Props {
+  passageId: number;
   text: string;
   source: string;
   onNext: () => void;
 }
 
 const TICK_MS = 200;
+/** Decision D10: a session closes after this long without a keystroke. */
+const IDLE_MS = 10_000;
+
+type SaveStatus = { kind: "none" } | { kind: "ok"; text: string } | { kind: "error"; text: string };
 
 function formatTime(ms: number): string {
   const total = Math.floor(ms / 1000);
@@ -19,33 +33,62 @@ function pct(x: number): string {
   return `${Math.round(x * 100)}%`;
 }
 
-export function TypingView({ text, source, onNext }: Props) {
-  const [state, setState] = useState(() => createEngine(text));
+export function TypingView({ passageId, text, source, onNext }: Props) {
+  // The ref is the source of truth, so fast key events never see a stale state.
+  // React state mirrors it for rendering.
+  const engineRef = useRef<EngineState>(createEngine(text));
+  const [state, setState] = useState(engineRef.current);
   const [now, setNow] = useState(() => performance.now());
   const [offset, setOffset] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "none" });
   const caretRef = useRef<HTMLSpanElement>(null);
 
   const finished = isFinished(state);
   const started = state.startedAt !== null;
 
-  const restart = useCallback(() => {
-    setState(createEngine(text));
-    setOffset(0);
-  }, [text]);
+  const update = useCallback((next: EngineState) => {
+    engineRef.current = next;
+    setState(next);
+  }, []);
+
+  const persist = useCallback(
+    (payload: SessionPayload | null) => {
+      if (!payload) return;
+      const chars = payload.endPos - payload.startPos;
+      saveSession(passageId, payload)
+        .then(() =>
+          setSaveStatus({ kind: "ok", text: `Saved ${chars} chars at ${Math.round(payload.wpm)} wpm` }),
+        )
+        .catch((e) => setSaveStatus({ kind: "error", text: `Save failed: ${String(e)}` }));
+    },
+    [passageId],
+  );
+
+  /** Esc, idle: save up to the last full sentence and rewind there. */
+  const close = useCallback(() => {
+    const { payload, next } = closeSession(engineRef.current);
+    persist(payload);
+    update(next);
+  }, [persist, update]);
 
   // Keyboard input. Event timestamps share the performance.now() time base.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      const current = engineRef.current;
       if (e.key === "Escape") {
         e.preventDefault();
-        restart();
+        setPaused(false);
+        // Nothing typed in this session, or passage done: start over from the beginning.
+        if (isFinished(current) || current.keystrokes.length === 0) update(createEngine(text));
+        else close();
         return;
       }
       if (e.key === "Tab") {
         e.preventDefault();
         return;
       }
-      if (finished) {
+      if (isFinished(current)) {
         if (e.key === "Enter") {
           e.preventDefault();
           onNext();
@@ -55,12 +98,34 @@ export function TypingView({ text, source, onNext }: Props) {
       const ch = keyFromEvent(e);
       if (ch === null) return;
       e.preventDefault();
-      const t = e.timeStamp;
-      setState((s) => pressKey(s, ch, t));
+      setPaused(false);
+      const next = pressKey(current, ch, e.timeStamp);
+      update(next);
+      if (isFinished(next)) persist(buildSessionPayload(next));
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [finished, onNext, restart]);
+  }, [close, onNext, persist, text, update]);
+
+  // Idle detection: restarts on every keystroke.
+  useEffect(() => {
+    if (!started || finished) return;
+    const id = window.setTimeout(() => {
+      close();
+      setPaused(true);
+    }, IDLE_MS);
+    return () => window.clearTimeout(id);
+  }, [state.keystrokes.length, started, finished, close]);
+
+  // Leaving the view (or the app switching passage) closes the session.
+  useEffect(() => {
+    return () => {
+      const s = engineRef.current;
+      if (isFinished(s) || s.keystrokes.length === 0) return;
+      const payload = closeSession(s).payload;
+      if (payload) saveSession(passageId, payload).catch(() => undefined);
+    };
+  }, [passageId]);
 
   // Live clock while typing.
   useEffect(() => {
@@ -80,7 +145,7 @@ export function TypingView({ text, source, onNext }: Props) {
   }, [state.pos]);
 
   const ms = elapsedMs(state, now);
-  const liveWpm = wpm(state.pos, ms);
+  const liveWpm = wpm(state.pos - state.startPos, ms);
   const liveAcc = accuracy(state.keystrokes);
   const summary = finished ? summarize(state, now) : null;
 
@@ -97,7 +162,7 @@ export function TypingView({ text, source, onNext }: Props) {
       </header>
 
       <div className="typing-viewport" aria-label="Text to type">
-        <div className="typing-text" style={{ transform: `translateY(${-offset}px)` }}>
+        <div className={paused ? "typing-text paused" : "typing-text"} style={{ transform: `translateY(${-offset}px)` }}>
           {[...text].map((c, i) => {
             const status = charStatus(state, i);
             const isCurrent = status === "current";
@@ -136,17 +201,28 @@ export function TypingView({ text, source, onNext }: Props) {
       ) : null}
 
       <footer className="typing-help">
-        {finished ? (
-          <>
-            <kbd>Enter</kbd> next passage <span className="sep" /> <kbd>Esc</kbd> retry
-          </>
-        ) : started ? (
-          <>
-            <kbd>Esc</kbd> restart
-          </>
-        ) : (
-          <>Start typing to begin. A wrong key is marked, and the cursor waits for the right one.</>
-        )}
+        <span>
+          {finished ? (
+            <>
+              <kbd>Enter</kbd> next passage <span className="sep" /> <kbd>Esc</kbd> retry
+            </>
+          ) : started ? (
+            <>
+              <kbd>Esc</kbd> save to last full sentence
+            </>
+          ) : paused ? (
+            <>Paused. Saved up to the last full sentence. Type to continue.</>
+          ) : state.startPos > 0 ? (
+            <>
+              Type to continue. <kbd>Esc</kbd> start the passage over
+            </>
+          ) : (
+            <>Start typing to begin. A wrong key is marked, and the cursor waits for the right one.</>
+          )}
+        </span>
+        {saveStatus.kind !== "none" ? (
+          <span className={`save-status ${saveStatus.kind}`}>{saveStatus.text}</span>
+        ) : null}
       </footer>
     </section>
   );

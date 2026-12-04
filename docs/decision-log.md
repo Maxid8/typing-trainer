@@ -73,3 +73,51 @@ Status: accepted (2026-12-04)
 Decision: English text and EPUB only. PDF moves to F6. Hungarian text and layout move to F7.
 
 Consequences: the normalizer targets ASCII first. The `BookSource` interface is kept stable so PDF can be added without changes to the rest of the pipeline.
+
+## D7. SQLite library
+
+Status: accepted (2026-12-04)
+
+Options:
+- `rusqlite` with the `bundled` feature. Synchronous, small, widely used. Compiles SQLite into the binary.
+- `sqlx`. Async, compile-time checked queries. Heavier, and async adds little for one local user.
+- `tauri-plugin-sql`. Rejected in D3.
+
+Decision: `rusqlite` with `bundled`. Same SQLite version on every machine. The MSVC toolchain from F0 builds the C code.
+
+## D8. Migration approach
+
+Status: accepted (2026-12-04)
+
+Options:
+- `rusqlite_migration` crate.
+- Own runner on `PRAGMA user_version`, about 30 lines.
+
+Decision: own runner. Few migrations are expected, the logic is easy to test, and it adds no dependency. Revisit if migrations need down steps.
+
+## D9. Time storage
+
+Status: accepted (2026-12-04)
+
+Options:
+- ISO 8601 text in local time.
+- Unix milliseconds in UTC, plus the local offset.
+
+Decision: Unix milliseconds (INTEGER) and `tz_offset_min`. Integers sort and subtract simply in SQL, DuckDB and pandas. The offset keeps local time of day correct across daylight saving changes.
+
+## D10. Which sessions are saved
+
+Status: accepted (2026-12-04)
+
+Context: the user may leave the keyboard at any moment, often without pressing Esc.
+
+Options:
+- Save only finished passages. Simple, but an interrupted passage leaves no data.
+- Save everything. Half typed sentences and idle time distort the metrics.
+- Save up to the last finished sentence. Rewind the cursor to that point.
+
+Decision: save up to the last finished sentence. A session closes when the passage is finished, on Esc, after 10 s without a keystroke, or when the user leaves the Practice view. The part after the last sentence end is discarded, and the cursor rewinds there. The next keystroke starts a new session from that position.
+
+Sentence end: the position after `.`, `!` or `?` (and any closing quotes), when the next character is a space or the text ends. Lines on screen are not used, because they depend on the window width. Abbreviations such as "Mr." create extra boundaries. This only makes saving more frequent.
+
+Consequences: `sessions` gets `start_pos`, `end_pos` and `completed`. One passage can span several sessions. Metrics cover only the saved range. Closing the window loses at most the current sentence.

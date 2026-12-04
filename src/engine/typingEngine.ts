@@ -14,6 +14,8 @@ export interface Keystroke {
 
 export interface EngineState {
   text: string;
+  /** Where the current session started. Earlier text was typed in a previous session. */
+  startPos: number;
   pos: number;
   /** Number of wrong keystrokes at each text position. */
   errorsAtPos: number[];
@@ -34,6 +36,7 @@ export function createEngine(text: string): EngineState {
   }
   return {
     text,
+    startPos: 0,
     pos: 0,
     errorsAtPos: new Array<number>(text.length).fill(0),
     keystrokes: [],
@@ -109,4 +112,49 @@ export function keyFromEvent(e: KeyEventLike): string | null {
   if (e.ctrlKey && !e.altKey) return null;
   if ([...e.key].length !== 1) return null; // "Shift", "Dead", "Enter", "Backspace", ...
   return e.key;
+}
+
+// ---------------------------------------------------------------------------
+// Sessions and sentence boundaries (decision D10)
+
+/**
+ * True if `b` is a sentence end: the position right after ".", "!" or "?"
+ * (and any closing quotes or brackets), followed by a space or the text end.
+ */
+export function isSentenceEnd(text: string, b: number): boolean {
+  if (b <= 0 || b > text.length) return false;
+  if (b === text.length) return true;
+  if (text[b] !== " ") return false;
+  let i = b - 1;
+  while (i >= 0 && (text[i] === "'" || text[i] === '"' || text[i] === ")")) i--;
+  return i >= 0 && (text[i] === "." || text[i] === "!" || text[i] === "?");
+}
+
+/** The last sentence end in (from, to], or null if there is none. */
+export function lastSentenceEnd(text: string, from: number, to: number): number | null {
+  for (let b = to; b > from; b--) {
+    if (isSentenceEnd(text, b)) return b;
+  }
+  return null;
+}
+
+/** A new session at `pos`. Error marks before `pos` stay, for display. */
+export function rewindTo(state: EngineState, pos: number): EngineState {
+  return {
+    ...state,
+    startPos: pos,
+    pos,
+    errorsAtPos: state.errorsAtPos.map((e, i) => (i < pos ? e : 0)),
+    keystrokes: [],
+    startedAt: null,
+    finishedAt: null,
+    lastWrong: null,
+  };
+}
+
+/** The end position to save: the text end if finished, else the last sentence end. */
+export function saveEnd(state: EngineState): number | null {
+  if (state.keystrokes.length === 0) return null;
+  if (isFinished(state)) return state.text.length;
+  return lastSentenceEnd(state.text, state.startPos, state.pos);
 }
