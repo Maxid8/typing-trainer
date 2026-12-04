@@ -5,3 +5,18 @@ src-tauri/target/
 *.sqlite
 .env
 .vscode/
+
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Vite
+dist-ssr
+*.local
+
+# Editors and OS
+.idea
+.DS_Store
+*.suo
+*.sw?

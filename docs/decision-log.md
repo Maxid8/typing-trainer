@@ -13,7 +13,7 @@ Options:
 - Electron. Mature, but it ships a full Chromium. Large installer and memory use.
 - PySide6 (Qt). Python friendly. Per-character styling and smooth animation need more manual work.
 
-Decision: Tauri 2. The latest line found at planning time was 2.12. Verify at install.
+Decision: Tauri 2. The scaffold (create-tauri-app 4.7.5, 2026-12-04) resolved tauri 2.13.0 and @tauri-apps/cli 2.13.0. The crates.io index already lists 3.0 alphas. We stay on stable 2.x.
 
 Consequences: Rust toolchain and MSVC build tools are required. WebView2 is preinstalled on Windows 11.
 
