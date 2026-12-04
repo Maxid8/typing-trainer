@@ -273,14 +273,14 @@ All other metrics are aggregates of this view, so the app, the export and the no
 |---|---|---|
 | WPM (period) | Sum of saved characters / 5 / sum of session minutes. Weighted, not a mean of session WPM. | 1 session |
 | Accuracy (period) | Correct keystrokes / all keystrokes. | 1 session |
-| Key error rate | Wrong keystrokes / all keystrokes where `expected` is the key. | 20 keystrokes |
-| Key latency | Mean `interval_ms` of clean keystrokes where `expected` is the key. | 20 |
+| Key error rate | Wrong keystrokes / all keystrokes where `expected` is the key. SQL groups by character; the UI folds shifted characters onto their key (A onto a). | 20 keystrokes |
+| Key latency | Mean `interval_ms` of clean keystrokes where `expected` is the key, weighted by clean keystrokes when characters are folded. | 20 |
 | Bigram latency | Mean `interval_ms` of clean keystrokes, grouped by (`prev_expected`, `expected`). | 10 |
 | Daily trend | WPM and accuracy per local day, plus minutes typed. | 1 session |
 | Time of day | WPM per local hour. | 3 sessions |
-| Fatigue curve | WPM by minute since the start of a sitting (7.4). | 3 sittings per minute |
+| Fatigue curve | Clean keystrokes / 5 / minutes of clean intervals, by minute since the start of a sitting (7.4). Clean intervals only, so the gaps between sessions do not count. | 3 sittings per minute |
 
-Below the minimum sample a value is shown as "not enough data", not hidden.
+Below the minimum sample a key is drawn outlined, without colour. Bigrams, hours and fatigue minutes below the minimum are left out, and the card states the minimum. A card with nothing above it says "not enough data".
 
 ### 7.3 Error types (D17)
 
@@ -302,13 +302,14 @@ Sessions are short (one passage at most), so fatigue is measured over a sitting:
 
 - Filters: period (7 days, 30 days, all) and book (all or one).
 - KPI row: WPM, accuracy, minutes typed and sessions for the period, each with the change against the previous period of the same length.
-- Daily trend: WPM and accuracy per day.
-- Session line chart: WPM of each session in time order (x axis: sessions), with accuracy in the tooltip.
+- Daily trend: WPM per day, with accuracy, sessions and minutes in the tooltip (one y axis per chart).
+- Session line chart: WPM of each session in time order (x axis: sessions), with date and accuracy in the tooltip. At most the 2000 most recent sessions; zoom over 60.
 - Keyboard heatmap: SVG US layout, switch between error rate and latency.
 - Lists: slowest bigrams and most error-prone keys, top 15.
 - Error types: share of each type.
 - Fatigue curve and time of day.
-- Charts: ECharts (D19). The style follows one palette for light and dark, with numbers readable without color.
+- Charts: ECharts (D19), SVG renderer. The app has a dark theme only, so the charts use the dark steps of one validated palette: one blue series per chart and a blue sequential ramp for the heatmap. Numbers stay readable without colour (tooltips, tables, the heatmap caption).
+- "All time" has no previous period, so the KPI row then shows no change.
 
 ### 7.6 Export and notebook (F4b, D16)
 

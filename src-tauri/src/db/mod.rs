@@ -1,8 +1,11 @@
 //! SQLite storage (design doc section 6).
 
+pub mod analytics;
+mod keyboard;
 pub mod migrations;
 pub mod repo;
 mod seed;
+pub mod stats;
 
 use std::fmt;
 use std::path::Path;

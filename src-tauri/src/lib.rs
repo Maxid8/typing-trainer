@@ -38,6 +38,7 @@ pub fn run() {
             commands::import_epub,
             commands::save_session,
             commands::list_sessions,
+            commands::get_stats,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

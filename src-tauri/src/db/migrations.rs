@@ -3,12 +3,17 @@
 
 use rusqlite::{Connection, Transaction};
 
-use super::{seed, AppError};
+use super::{analytics, seed, AppError};
 
 type Migration = fn(&Transaction) -> rusqlite::Result<()>;
 
 /// Ordered list. Never edit or reorder a released migration; add a new one.
-const MIGRATIONS: &[Migration] = &[m001_schema, seed::m002_builtin_passages, m003_session_passage_index];
+const MIGRATIONS: &[Migration] = &[
+    m001_schema,
+    seed::m002_builtin_passages,
+    m003_session_passage_index,
+    analytics::m004_analysis_views,
+];
 
 pub fn latest_version() -> i64 {
     MIGRATIONS.len() as i64

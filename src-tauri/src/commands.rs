@@ -6,6 +6,7 @@ use tauri::State;
 
 use crate::db::repo::{self, Book, Chapter, NewSession, PassageMeta, PassageText, SessionRow};
 use crate::import::{self, ImportReport};
+use crate::db::stats::{self, StatsReport};
 use crate::db::{AppError, Db};
 
 const MAX_HISTORY: i64 = 1000;
@@ -72,4 +73,12 @@ pub fn save_session(db: State<Db>, session: NewSession) -> Result<i64, AppError>
 pub fn list_sessions(db: State<Db>, limit: i64) -> Result<Vec<SessionRow>, AppError> {
     let conn = lock(&db)?;
     repo::list_sessions(&conn, limit.clamp(1, MAX_HISTORY))
+}
+
+/// `days`: 7 or 30 for a recent window, None for all time.
+#[tauri::command]
+pub fn get_stats(db: State<Db>, days: Option<i64>, book_id: Option<i64>) -> Result<StatsReport, AppError> {
+    let now = now_ms()?;
+    let conn = lock(&db)?;
+    stats::report(&conn, days, book_id, now)
 }

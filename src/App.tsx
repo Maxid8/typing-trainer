@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { TypingView } from "./components/TypingView";
 import { HistoryView } from "./components/HistoryView";
+import { StatsView } from "./components/StatsView";
 import { LibraryView } from "./components/LibraryView";
 import { ChapterPanel } from "./components/ChapterPanel";
 import {
@@ -20,12 +21,13 @@ import type { SessionPayload } from "./engine/session";
 import { flushOpenSession } from "./sessionFlush";
 import "./App.css";
 
-type View = "library" | "practice" | "history";
+type View = "library" | "practice" | "history" | "stats";
 
 const VIEWS: { id: View; label: string }[] = [
   { id: "library", label: "Library" },
   { id: "practice", label: "Practice" },
   { id: "history", label: "History" },
+  { id: "stats", label: "Stats" },
 ];
 
 const CLOSE_SAVE_TIMEOUT_MS = 3000;
@@ -205,6 +207,8 @@ function App() {
         />
       ) : view === "history" ? (
         <HistoryView />
+      ) : view === "stats" ? (
+        <StatsView />
       ) : (
         <div className="practice">
           {panelOpen && book ? (

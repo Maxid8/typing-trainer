@@ -103,3 +103,30 @@ export function saveSession(passageId: number, payload: SessionPayload): Promise
 export function whenSavesSettled(): Promise<unknown> {
   return pending;
 }
+
+// Stats tab (design 7.5). Mirrors db::stats::StatsReport.
+
+export interface Kpi {
+  sessions: number;
+  minutes: number;
+  chars: number;
+  wpm: number | null;
+  accuracy: number | null;
+}
+
+export interface StatsReport {
+  kpi: Kpi;
+  previous: Kpi | null;
+  sessions: { id: number; startedAtMs: number; chars: number; wpm: number; accuracy: number }[];
+  daily: { day: string; sessions: number; minutes: number; wpm: number | null; accuracy: number | null }[];
+  keys: { key: string; n: number; errors: number; cleanN: number; meanMs: number | null }[];
+  bigrams: { first: string; second: string; n: number; meanMs: number }[];
+  errorTypes: { name: string; n: number }[];
+  fatigue: { minute: number; sittings: number; speedWpm: number }[];
+  hours: { hour: number; sessions: number; wpm: number | null }[];
+  minSamples: { key: number; bigram: number; hourSessions: number; fatigueSittings: number };
+}
+
+/** `days`: 7, 30 or null for all time. */
+export const getStats = (days: number | null, bookId: number | null) =>
+  invoke<StatsReport>("get_stats", { days, bookId });
