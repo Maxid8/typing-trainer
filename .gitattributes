@@ -1,0 +1,6 @@
+* text=auto eol=crlf
+*.epub binary
+*.pdf binary
+*.png binary
+*.ico binary
+*.parquet binary
