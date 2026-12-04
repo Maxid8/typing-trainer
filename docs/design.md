@@ -17,13 +17,16 @@ In scope for the first release (F1 to F4):
 - English books in EPUB format.
 - Blocking error mode. A wrong key is flagged. The cursor waits for the correct key.
 - Local SQLite storage of books, sessions and raw keystrokes.
-- Statistics view and data export (CSV, Parquet).
+- Statistics view and data export (CSV from the app, Parquet in the analysis notebook).
 
 Later phases:
 - F3b: five bundled public domain books (D14).
 - F5: adaptive drills, Project Gutenberg browser, practice blocks (pomodoro: block and break length, daily goal, break notification, per-block analysis).
 - F6: PDF import.
 - F7: Hungarian text and keyboard layout, release pipeline, installer.
+
+Backlog (ideas, not scheduled):
+- Dictation mode with text-to-speech: the app reads ahead the words to type, with a male or a female voice. Best as a separate mode where the text ahead is hidden or blurred, so the user types by ear. Candidate engine: the Web Speech API in WebView2 with the installed Windows voices (to verify).
 
 Out of scope:
 - Scanned PDFs (they need OCR).
@@ -144,7 +147,7 @@ Metrics:
 
 Idle: after 10 s without a keystroke the session closes (see 6.5). The clock does not run while idle.
 
-Display: blinking caret, smooth line scrolling, typed lines fade. A missed space is marked with an underline.
+Display (F3c): a running text with 7 visible lines. The line being typed always sits on the third line, on a faint band. Finished lines slide up (160 ms) and fade towards the top; the next lines show below and fade slightly. At the start the two lines above are empty. Blinking caret. A missed space is marked with an underline.
 
 ## 6. Data model (SQLite)
 
@@ -246,13 +249,72 @@ Index `sessions (passage_id, completed)` for the done flags.
 
 ## 7. Statistics and analysis (F4)
 
-- Trends: WPM and accuracy per day.
-- Keyboard heatmap: error rate and mean latency per key.
-- Slowest bigrams: mean time between two keys.
-- Fatigue curve: WPM by minute within a session.
-- Error taxonomy: adjacent key, transposition, missed Shift, double press.
-- Export of raw keystrokes and sessions to CSV and Parquet.
-- `analysis/` folder: a DuckDB notebook that reproduces the app metrics from the export.
+Two parts:
+- F4a: analysis views in SQLite, Rust commands, and a Stats tab.
+- F4b: CSV export and an `analysis/` folder with a DuckDB notebook (D16).
+
+### 7.1 Base view: one row per keystroke
+
+`v_keystroke_facts` (migration 4) joins keystrokes with sessions, passages and books, and adds:
+
+| Column | Definition |
+|---|---|
+| local_day, local_hour | From `started_at_ms + t_ms` and `tz_offset_min` (D9). |
+| prev_expected, next_expected | Text characters before and after `pos`, from the passage text. |
+| interval_ms | Time since the previous keystroke of the same session (`LAG` over `seq`). NULL for the first one. |
+| clean | 1 if this keystroke and the previous one are both correct and `interval_ms <= 3000`. Pauses and error recovery are excluded from speed metrics (D18). |
+| error_type | For wrong keystrokes only, see 7.3. |
+
+All other metrics are aggregates of this view, so the app, the export and the notebook share one definition.
+
+### 7.2 Metrics
+
+| Metric | Definition | Minimum sample |
+|---|---|---|
+| WPM (period) | Sum of saved characters / 5 / sum of session minutes. Weighted, not a mean of session WPM. | 1 session |
+| Accuracy (period) | Correct keystrokes / all keystrokes. | 1 session |
+| Key error rate | Wrong keystrokes / all keystrokes where `expected` is the key. | 20 keystrokes |
+| Key latency | Mean `interval_ms` of clean keystrokes where `expected` is the key. | 20 |
+| Bigram latency | Mean `interval_ms` of clean keystrokes, grouped by (`prev_expected`, `expected`). | 10 |
+| Daily trend | WPM and accuracy per local day, plus minutes typed. | 1 session |
+| Time of day | WPM per local hour. | 3 sessions |
+| Fatigue curve | WPM by minute since the start of a sitting (7.4). | 3 sittings per minute |
+
+Below the minimum sample a value is shown as "not enough data", not hidden.
+
+### 7.3 Error types (D17)
+
+Each wrong keystroke gets the first matching type, in this order:
+
+1. `shift`: same key, wrong Shift state (a and A, 1 and !).
+2. `adjacent`: the typed key touches the expected key on a US QWERTY keyboard.
+3. `ahead`: the typed character is `next_expected` (the user skipped a character or swapped two).
+4. `repeat`: the typed character is `prev_expected` (a double press).
+5. `other`.
+
+The keyboard geometry is a table of key rows and columns in the migration. A Hungarian layout comes with F7.
+
+### 7.4 Sittings (D18)
+
+Sessions are short (one passage at most), so fatigue is measured over a sitting: consecutive sessions with less than 5 minutes between the end of one and the start of the next. Sittings are found with a gaps-and-islands query (`LAG` and a running sum).
+
+### 7.5 Stats tab
+
+- Filters: period (7 days, 30 days, all) and book (all or one).
+- KPI row: WPM, accuracy, minutes typed and sessions for the period, each with the change against the previous period of the same length.
+- Daily trend: WPM and accuracy per day.
+- Session line chart: WPM of each session in time order (x axis: sessions), with accuracy in the tooltip.
+- Keyboard heatmap: SVG US layout, switch between error rate and latency.
+- Lists: slowest bigrams and most error-prone keys, top 15.
+- Error types: share of each type.
+- Fatigue curve and time of day.
+- Charts: ECharts (D19). The style follows one palette for light and dark, with numbers readable without color.
+
+### 7.6 Export and notebook (F4b, D16)
+
+- The app exports `sessions.csv`, `keystrokes.csv` (the facts view) and `passages.csv` (ids, book, chapter, length; no text) to a folder the user chooses.
+- `analysis/` holds a DuckDB notebook that runs on Windows (Python, `duckdb`, Jupyter). It loads the CSV files, writes Parquet partitioned by day, and recomputes the app metrics. A check compares its WPM and accuracy with the app's values.
+- Committed notebook outputs show aggregates only, never passage text, because user books can be copyrighted.
 
 ## 8. Testing
 

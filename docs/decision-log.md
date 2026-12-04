@@ -190,3 +190,41 @@ Options for loading:
 Decision: gzip JSON of the stripped `RawBook` (`flate2`, MIT or Apache-2.0), embedded in the binary. A startup step inserts missing books. The bundled flag is derived from the key prefix, so no schema change is needed (the `source_type` CHECK constraint stays as it is).
 
 Consequences: the first start takes a little longer. A future app version with changed texts will not replace books that are already loaded. That is intended, because sessions point to their passages.
+
+## D16. Export format and analysis layer
+
+Status: accepted (2026-12-04)
+
+Options:
+- Parquet written by the app. Needs the `arrow` and `parquet` crates, which add a lot of build time and binary size.
+- CSV from the app, Parquet and analysis in DuckDB.
+- No export: the notebook reads the SQLite file directly (DuckDB `sqlite` extension).
+
+Decision: CSV from the app, everything else in DuckDB. The notebook runs on Windows (user choice), not in WSL2. The app stays small. The notebook shows a real pipeline step (CSV to partitioned Parquet). Reading the live database directly is possible, but an export is a clean, versionable boundary and works with a copy.
+
+## D17. Error taxonomy
+
+Status: accepted (2026-12-04)
+
+Decision: five types with a fixed precedence (design 7.3). Shift comes first: "a" typed for "A" is the same key, so it is neither adjacent nor other. US QWERTY geometry for now.
+
+Consequences: precedence decides ambiguous cases, for example a key that is both adjacent and the next character counts as adjacent. The rule is documented and tested.
+
+## D18. Clean intervals and sittings
+
+Status: accepted (2026-12-04)
+
+Decision: speed metrics use only intervals where both keystrokes are correct and the gap is at most 3000 ms (the user chose 3 s instead of the proposed 2 s). A sitting ends after 5 minutes without a session.
+
+Consequences: thinking pauses and error recovery do not distort key and bigram speed. The thresholds are constants in one place, so they can be tuned once data exists.
+
+## D19. Chart library
+
+Status: accepted (2026-12-04)
+
+Options:
+- ECharts (Apache-2.0). Line, bar and heatmap charts, tooltips, canvas or SVG.
+- Recharts. React friendly, fewer chart types.
+- Hand-written SVG. Full control, more code.
+
+Decision: ECharts for charts. The keyboard heatmap is hand-written SVG, because it is a keyboard, not a chart grid. User request: a line chart of WPM per session, with the sessions in time order on the x axis.

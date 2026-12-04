@@ -27,6 +27,8 @@ interface Props {
 }
 
 const TICK_MS = 200;
+/** F3c: 7 visible lines; the line being typed stays on the third one (index 2). Keep in sync with App.css. */
+const CARET_ROW = 2;
 /** Decision D10: a session closes after this long without a keystroke. */
 const IDLE_MS = 10_000;
 
@@ -52,7 +54,8 @@ export function TypingView({ passageId, text, startPos, title, position, onNext,
   const engineRef = useRef<EngineState>(initialState(text, startPos));
   const [state, setState] = useState(engineRef.current);
   const [now, setNow] = useState(() => performance.now());
-  const [offset, setOffset] = useState(0);
+  // Before the first measurement, assume a 26px font with line-height 1.7.
+  const [offset, setOffset] = useState(-CARET_ROW * 26 * 1.7);
   const [paused, setPaused] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "none" });
   const caretRef = useRef<HTMLSpanElement>(null);
@@ -158,14 +161,15 @@ export function TypingView({ passageId, text, startPos, title, position, onNext,
     return () => window.clearInterval(id);
   }, [started, finished]);
 
-  // Keep the caret on the second visible line.
+  // Keep the line being typed on a fixed row (running text). The offset is
+  // negative at the start, which leaves the rows above empty.
   useLayoutEffect(() => {
     const caret = caretRef.current;
     const box = caret?.offsetParent as HTMLElement | null;
     if (!caret || !box) return;
     const lineHeight = parseFloat(getComputedStyle(box).lineHeight);
     const line = Math.floor(caret.offsetTop / lineHeight);
-    setOffset(Math.max(0, (line - 1) * lineHeight));
+    setOffset((line - CARET_ROW) * lineHeight);
   }, [state.pos]);
 
   const ms = elapsedMs(state, now);
@@ -188,6 +192,7 @@ export function TypingView({ passageId, text, startPos, title, position, onNext,
       </header>
 
       <div className="typing-viewport" aria-label="Text to type">
+        <div className="typing-band" aria-hidden="true" />
         <div className={paused ? "typing-text paused" : "typing-text"} style={{ transform: `translateY(${-offset}px)` }}>
           {[...text].map((c, i) => {
             const status = charStatus(state, i);

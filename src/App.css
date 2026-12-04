@@ -168,12 +168,37 @@ body {
 }
 
 .typing-viewport {
-  /* Three visible lines. */
-  height: calc(var(--type-size) * var(--type-line) * 3);
+  /* F3c: running text. Keep --caret-row in sync with CARET_ROW in TypingView. */
+  --visible-lines: 7;
+  --caret-row: 2;
+  --line-px: calc(var(--type-size) * var(--type-line));
+  position: relative;
+  height: calc(var(--line-px) * var(--visible-lines));
   overflow: hidden;
+  /* Finished lines fade towards the top, upcoming lines fade a little. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgb(0 0 0 / 0.55) 14%,
+    #000 28.6%,
+    #000 60%,
+    rgb(0 0 0 / 0.55) 100%
+  );
   font-family: var(--font-type);
   font-size: var(--type-size);
   line-height: var(--type-line);
+}
+
+/* The fixed row of the line being typed. */
+.typing-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--line-px) * var(--caret-row));
+  height: var(--line-px);
+  background: var(--panel);
+  border-radius: 6px;
+  pointer-events: none;
 }
 
 .typing-text {
