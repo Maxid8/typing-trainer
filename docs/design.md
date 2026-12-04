@@ -76,7 +76,7 @@ file -> BookSource::extract() -> Vec<Chapter{title, paragraphs}>
 
 State: `text`, `pos`, `errorsAtPos`, `keystrokes[]`, `startedAt`.
 
-Input: `keydown` events, using `event.key`. Modifier-only events are ignored. Time comes from `performance.now()`.
+Input: `keydown` events, using `event.key`. Ignored: modifier-only keys, dead keys, auto-repeat, Ctrl and Meta shortcuts (AltGr is kept). Time comes from `event.timeStamp`, which shares the `performance.now()` time base.
 
 Rules:
 - Correct key: `pos` advances. The character is shown as correct, or as corrected if it had errors.
@@ -86,9 +86,9 @@ Rules:
 Keystroke record: `{seq, t_ms, pos, expected, typed, correct}`.
 
 Metrics:
-- WPM = (correct characters / 5) / minutes.
+- WPM = (correct characters / 5) / minutes. The clock starts at the first keystroke, so the first character takes no time.
 - Accuracy = correct keystrokes / all keystrokes.
-- Consistency = standard deviation of WPM over fixed time windows.
+- Consistency = standard deviation of WPM over full 5 second windows. A partial last window is dropped. Shorter sessions show n/a.
 
 Display: blinking caret, smooth line scrolling, typed lines fade. A missed space is marked with an underline.
 
