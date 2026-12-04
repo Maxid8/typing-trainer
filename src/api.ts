@@ -87,16 +87,28 @@ export const listSessions = (limit: number) => invoke<SessionRow[]>("list_sessio
 let pending: Promise<unknown> = Promise.resolve();
 
 /** Saves a session. The local UTC offset is added here (decision D9). */
+/** The open practice block (design 8.5): every save goes into it, and reports its time back. */
+let activeBlock: { id: number; onSaved: (durationMs: number) => void } | null = null;
+
+export function setActiveBlock(block: typeof activeBlock): void {
+  activeBlock = block;
+}
+
 export function saveSession(passageId: number, payload: SessionPayload): Promise<number> {
+  const block = activeBlock;
   const session = {
     ...payload,
     passageId,
     tzOffsetMin: -new Date().getTimezoneOffset(),
     mode: "blocking",
+    blockId: block?.id ?? null,
   };
   const result = invoke<number>("save_session", { session });
   pending = Promise.all([pending, result.catch(() => undefined)]);
-  return result;
+  return result.then((id) => {
+    block?.onSaved(payload.durationMs);
+    return id;
+  });
 }
 
 /** Resolves when every save started so far has finished (success or failure). */
@@ -169,3 +181,32 @@ export const createDrill = (bookId: number) =>
   invoke<DrillPlan>("create_drill", { bookId, tzOffsetMin: -new Date().getTimezoneOffset() });
 
 export const drillResult = (passageId: number) => invoke<DrillTargetResult[]>("drill_result", { passageId });
+
+// Practice blocks (design 8.5). Mirrors db::blocks.
+
+export interface BlockSettings {
+  blockMin: number;
+  breakMin: number;
+  dailyGoal: number;
+}
+
+export interface Block {
+  id: number;
+  startedAtMs: number;
+  plannedMs: number;
+  activeMs: number;
+}
+
+export interface BlockStatus {
+  settings: BlockSettings;
+  open: Block | null;
+  doneToday: number;
+}
+
+const tz = () => -new Date().getTimezoneOffset();
+
+export const blockStatus = () => invoke<BlockStatus>("block_status", { tzOffsetMin: tz() });
+export const startBlock = () => invoke<Block>("start_block", { tzOffsetMin: tz() });
+export const finishBlock = (blockId: number, completed: boolean) => invoke<void>("finish_block", { blockId, completed });
+export const recordBreak = (blockId: number, skipped: boolean) => invoke<void>("record_break", { blockId, skipped });
+export const setBlockSettings = (settings: BlockSettings) => invoke<void>("set_block_settings", { settings });

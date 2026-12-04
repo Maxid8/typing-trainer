@@ -9,6 +9,9 @@
     "core:default",
     "opener:default",
     "dialog:allow-open",
-    "core:window:allow-destroy"
+    "core:window:allow-destroy",
+    "core:window:allow-is-focused",
+    "core:window:allow-request-user-attention",
+    "notification:default"
   ]
 }

@@ -956,3 +956,74 @@ button.secondary:hover:not(:disabled) {
   gap: 10px;
   margin-top: 20px;
 }
+
+/* ---- Practice blocks (design 8.5) ---- */
+
+.block-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.block-goal.met {
+  color: var(--caret);
+}
+
+.block-clock {
+  color: var(--text-done);
+  font-variant-numeric: tabular-nums;
+}
+
+.block-settings {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 240px;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid #2a2e37;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.block-settings label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-done);
+}
+
+.block-settings input {
+  width: 64px;
+  font: inherit;
+  color: var(--text-done);
+  background: var(--bg);
+  border: 1px solid #2a2e37;
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+.break-card {
+  text-align: center;
+}
+
+.break-card .drill-actions {
+  justify-content: center;
+}
+
+.break-clock {
+  font-size: 56px !important;
+  font-weight: 600;
+  color: #efefef;
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0;
+}

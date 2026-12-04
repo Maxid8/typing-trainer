@@ -6,6 +6,7 @@ use tauri::State;
 
 use crate::db::repo::{self, Book, Chapter, NewSession, PassageMeta, PassageText, SessionRow};
 use crate::import::{self, ImportReport};
+use crate::db::blocks::{self, Block, BlockSettings, BlockStatus};
 use crate::db::drill::{self, DrillPlan, TargetResult};
 use crate::db::export::{self, ExportReport};
 use crate::db::stats::{self, StatsReport};
@@ -111,4 +112,37 @@ pub async fn create_drill(db: State<'_, Db>, book_id: i64, tz_offset_min: i64) -
 pub fn drill_result(db: State<Db>, passage_id: i64) -> Result<Vec<TargetResult>, AppError> {
     let conn = lock(&db)?;
     drill::drill_result(&conn, passage_id)
+}
+
+#[tauri::command]
+pub fn block_status(db: State<Db>, tz_offset_min: i64) -> Result<BlockStatus, AppError> {
+    let now = now_ms()?;
+    let conn = lock(&db)?;
+    blocks::status(&conn, now, tz_offset_min)
+}
+
+#[tauri::command]
+pub fn start_block(db: State<Db>, tz_offset_min: i64) -> Result<Block, AppError> {
+    let now = now_ms()?;
+    let conn = lock(&db)?;
+    blocks::start(&conn, now, tz_offset_min)
+}
+
+#[tauri::command]
+pub fn finish_block(db: State<Db>, block_id: i64, completed: bool) -> Result<(), AppError> {
+    let now = now_ms()?;
+    let conn = lock(&db)?;
+    blocks::finish(&conn, block_id, completed, now)
+}
+
+#[tauri::command]
+pub fn record_break(db: State<Db>, block_id: i64, skipped: bool) -> Result<(), AppError> {
+    let conn = lock(&db)?;
+    blocks::record_break(&conn, block_id, skipped)
+}
+
+#[tauri::command]
+pub fn set_block_settings(db: State<Db>, settings: BlockSettings) -> Result<(), AppError> {
+    let conn = lock(&db)?;
+    blocks::set_settings(&conn, &settings)
 }

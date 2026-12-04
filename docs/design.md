@@ -373,10 +373,14 @@ Without enough data (fewer than 2000 clean keystrokes in 30 days) the Drill view
 - Settings (new `settings` key/value table, migration 6): block length (default 25 min), break length (5 min), daily goal (4 blocks).
 - Only active typing counts: the block clock is the sum of the block's session durations plus the open session's time. A 10 s idle stop (D10) pauses the block too.
 - When the block time is reached, the session ends at the next sentence end, then the break starts. Hard stops in the middle of a word would cost a sentence (D10).
-- Break: a screen with a countdown. Typing is locked; "Skip break" ends it. At the end of the break a Windows notification appears if the window is not in front (`tauri-plugin-notification`, version checked when added).
+- Break: a screen with a countdown. Typing is locked; "Skip break" ends it.
+- At the end of the break, if the window is not in front, its taskbar button flashes and a Windows notification is sent (`tauri-plugin-notification` 2.x; npm 2.8.1 on 2026-12-04). The Tauri docs say Windows shows these notifications only for installed apps, and under the PowerShell name in development, so the flash is the dependable signal in `tauri dev`.
+- The stop rule is a pure function (`blockStop`): after a correct key, when the time left is used up, the block ends at a sentence end or the passage end. A wrong key never ends it.
+- A session that refers to a block that has ended (for example a late save) is stored without the block, never rejected. Blocks left open when the app closed are ended as not completed at the next start.
+- Settings are checked on save (block 5 to 90 min, break 1 to 30, goal 1 to 20); an unreadable stored value falls back to the default.
 - The top bar shows blocks done today against the goal.
-- Data: `practice_blocks(id, started_at_ms, ended_at_ms, tz_offset_min, planned_ms, active_ms, completed, break_skipped)` and `sessions.block_id` (nullable, migration 6). The export gets `blocks.csv` and `sessions.block_id` (export format 2).
-- Analysis: speed by minute within a block, and the first minutes after a break against the last minutes before it (notebook).
+- Data: `practice_blocks(id, started_at_ms, ended_at_ms, tz_offset_min, planned_ms, active_ms, completed, break_skipped)` and `sessions.block_id` (nullable, migration 6). The export gets `blocks.csv` and `sessions.block_id` (export format 3).
+- Analysis (notebook section 11): speed by active minute within a block (clean intervals, at least 3 blocks per minute), and the last 5 active minutes of a completed block against the first 5 of the next block started within 30 minutes.
 
 ### 8.6 Project Gutenberg browser (F5c, D23)
 

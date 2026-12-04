@@ -9,6 +9,7 @@ import {
   type EngineState,
 } from "../engine/typingEngine";
 import { elapsedMs, summarize, wpm, accuracy } from "../engine/metrics";
+import { blockStop } from "../engine/blockStop";
 import { buildSessionPayload, closeSession, type SessionPayload } from "../engine/session";
 import { saveSession } from "../api";
 import { registerFlush } from "../sessionFlush";
@@ -26,6 +27,11 @@ interface Props {
   onSaved?: (passageId: number, payload: SessionPayload) => void;
   /** What Enter does after the end, for the help line. */
   nextLabel?: string;
+  /**
+   * A running practice block (design 8.5): its time left before this session.
+   * When it runs out, the session ends at the next sentence end and `onEnd` is called.
+   */
+  block?: { remainingMs: number; onEnd: () => void };
 }
 
 const TICK_MS = 200;
@@ -50,7 +56,10 @@ function initialState(text: string, startPos: number): EngineState {
   return startPos > 0 && startPos < text.length ? rewindTo(fresh, startPos) : fresh;
 }
 
-export function TypingView({ passageId, text, startPos, title, position, onNext, onSaved, nextLabel = "next passage" }: Props) {
+export function TypingView({ passageId, text, startPos, title, position, onNext, onSaved, nextLabel = "next passage", block }: Props) {
+  // A ref, so the key handler sees the current block without re-subscribing.
+  const blockRef = useRef(block);
+  blockRef.current = block;
   // The ref is the source of truth, so fast key events never see a stale state.
   // React state mirrors it for rendering.
   const engineRef = useRef<EngineState>(initialState(text, startPos));
@@ -121,6 +130,11 @@ export function TypingView({ passageId, text, startPos, title, position, onNext,
       const next = pressKey(current, ch, e.timeStamp);
       update(next);
       if (isFinished(next)) persist(buildSessionPayload(next));
+      // Block time is up: stop at this sentence end (or the passage end), never mid-sentence.
+      const b = blockRef.current;
+      const stop = b ? blockStop(text, b.remainingMs, current, next, e.timeStamp) : "none";
+      if (stop === "sentence") close();
+      if (stop !== "none") b?.onEnd();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -190,6 +204,7 @@ export function TypingView({ passageId, text, startPos, title, position, onNext,
           <Stat label="acc" value={started ? pct(liveAcc) : "-"} />
           <Stat label="time" value={formatTime(ms)} />
           <Stat label="done" value={pct(state.pos / text.length)} />
+          {block ? <Stat label="block" value={formatTime(Math.max(0, block.remainingMs - ms))} /> : null}
         </span>
       </header>
 
@@ -235,7 +250,9 @@ export function TypingView({ passageId, text, startPos, title, position, onNext,
 
       <footer className="typing-help">
         <span>
-          {finished ? (
+          {block && !finished && block.remainingMs - ms <= 0 ? (
+            <>Block time is up: the block ends at the end of this sentence.</>
+          ) : finished ? (
             <>
               <kbd>Enter</kbd> {nextLabel} <span className="sep" /> <kbd>Esc</kbd> retry
             </>

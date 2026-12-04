@@ -16,8 +16,8 @@ use super::stats::{self, Filter, Kpi};
 use super::AppError;
 
 /// Bumped when a file or column changes, so the notebook can refuse an old export.
-/// 2: `books.kind` and the drill files (F5a).
-pub const EXPORT_FORMAT: i64 = 2;
+/// 2: `books.kind` and the drill files (F5a). 3: `blocks.csv` and `sessions.block_id` (F5b).
+pub const EXPORT_FORMAT: i64 = 3;
 
 /// (file name, query). Column names in the query become the CSV header.
 const FILES: &[(&str, &str)] = &[
@@ -39,7 +39,7 @@ const FILES: &[(&str, &str)] = &[
         "SELECT id AS session_id, passage_id, book_id, start_pos, end_pos, completed, started_at_ms,
                 ended_at_ms, tz_offset_min,
                 date(started_at_ms / 1000, 'unixepoch', tz_offset_min || ' minutes') AS local_day,
-                duration_ms, wpm, accuracy, consistency, errors, keystroke_count, mode, sitting_id
+                duration_ms, wpm, accuracy, consistency, errors, keystroke_count, mode, sitting_id, block_id
          FROM v_session_sittings ORDER BY started_at_ms, id",
     ),
     (
@@ -47,6 +47,13 @@ const FILES: &[(&str, &str)] = &[
         "SELECT session_id, seq, passage_id, book_id, at_ms, t_ms, pos, expected, typed, correct,
                 local_day, local_hour, prev_expected, next_expected, interval_ms, clean, error_type
          FROM v_keystroke_facts ORDER BY session_id, seq",
+    ),
+    (
+        "blocks.csv",
+        "SELECT id AS block_id, started_at_ms, ended_at_ms, tz_offset_min,
+                date(started_at_ms / 1000, 'unixepoch', tz_offset_min || ' minutes') AS local_day,
+                planned_ms, active_ms, completed, break_skipped
+         FROM practice_blocks ORDER BY id",
     ),
     (
         "drills.csv",
@@ -230,6 +237,7 @@ mod tests {
             accuracy: 10.0 / 11.0,
             consistency: None,
             mode: "blocking".into(),
+            block_id: None,
             keystrokes: ks,
         };
         repo::save_session(&mut conn, &s, 1_767_310_200_000).unwrap();
@@ -259,6 +267,7 @@ mod tests {
                 ("passages.csv".into(), repo_passages(&conn)),
                 ("sessions.csv".into(), 1),
                 ("keystrokes.csv".into(), 11),
+                ("blocks.csv".into(), 0),
                 ("drills.csv".into(), 0),
                 ("drill_targets.csv".into(), 0),
                 ("drill_sources.csv".into(), 0),

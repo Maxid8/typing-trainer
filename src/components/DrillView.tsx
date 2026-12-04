@@ -65,7 +65,14 @@ function planMessage(plan: Exclude<DrillPlan, { status: "ready" }>): string {
   }
 }
 
-export function DrillView({ bookId, onExit }: { bookId: number; onExit: () => void }) {
+interface Props {
+  bookId: number;
+  onExit: () => void;
+  /** A running practice block, passed on to the typing view. */
+  block?: { remainingMs: number; onEnd: () => void };
+}
+
+export function DrillView({ bookId, onExit, block }: Props) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
 
   const plan = useCallback(() => {
@@ -152,6 +159,7 @@ export function DrillView({ bookId, onExit }: { bookId: number; onExit: () => vo
         position=""
         onNext={showResult}
         nextLabel="drill result"
+        block={block}
       />
     );
   }

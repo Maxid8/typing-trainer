@@ -3,7 +3,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::AppError;
+use super::{blocks, AppError};
 use crate::import::{ImportReport, PreparedBook};
 
 /// Book with counts and reading progress (F3).
@@ -83,6 +83,9 @@ pub struct NewSession {
     pub accuracy: f64,
     pub consistency: Option<f64>,
     pub mode: String,
+    /// The open practice block, if any (design 8.5).
+    #[serde(default)]
+    pub block_id: Option<i64>,
     pub keystrokes: Vec<NewKeystroke>,
 }
 
@@ -362,11 +365,16 @@ pub fn save_session(
     validate(s, char_count)?;
 
     let errors = s.keystrokes.iter().filter(|k| !k.correct).count() as i64;
+    // A block that ended meanwhile never costs the typed text: save without it.
+    let block_id = match s.block_id {
+        Some(id) if blocks::is_open(&tx, id)? => Some(id),
+        _ => None,
+    };
     tx.execute(
         "INSERT INTO sessions (passage_id, start_pos, end_pos, completed, started_at_ms,
              ended_at_ms, tz_offset_min, duration_ms, wpm, accuracy, consistency, errors,
-             keystroke_count, mode)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             keystroke_count, mode, block_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             s.passage_id,
             s.start_pos,
@@ -382,6 +390,7 @@ pub fn save_session(
             errors,
             s.keystrokes.len() as i64,
             s.mode,
+            block_id,
         ],
     )?;
     let session_id = tx.last_insert_rowid();
@@ -490,6 +499,7 @@ mod tests {
             accuracy: 1.0,
             consistency: None,
             mode: "blocking".into(),
+            block_id: None,
             keystrokes: keys(start, end - start),
         }
     }

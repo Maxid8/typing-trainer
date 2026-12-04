@@ -6,6 +6,7 @@ import { StatsView } from "./components/StatsView";
 import { LibraryView } from "./components/LibraryView";
 import { ChapterPanel } from "./components/ChapterPanel";
 import { DrillView } from "./components/DrillView";
+import { BlockBar, BreakView, usePracticeBlocks } from "./components/Blocks";
 import {
   getPassage,
   listBooks,
@@ -152,6 +153,21 @@ function App() {
     }
   }, [book, openBook]);
 
+  // F5b: a block ending during a drill also ends the drill; after the break the book continues.
+  const onBlockEnded = useCallback(() => {
+    if (drilling) exitDrill();
+  }, [drilling, exitDrill]);
+  const blocks = usePracticeBlocks(onBlockEnded);
+  const blockProp =
+    blocks.phase.kind === "running"
+      ? { remainingMs: blocks.phase.block.plannedMs - blocks.phase.savedMs, onEnd: blocks.complete }
+      : undefined;
+
+  // Starting a block opens the practice view.
+  useEffect(() => {
+    if (blocks.phase.kind === "running") setView("practice");
+  }, [blocks.phase.kind]);
+
   const changeView = useCallback(
     (v: View) => {
       if (v !== "practice" && drilling) exitDrill();
@@ -218,6 +234,7 @@ function App() {
               {drilling ? "Exit drill" : "Drill"}
             </button>
           ) : null}
+          <BlockBar blocks={blocks} />
         </div>
         <div className="tabs" role="tablist">
           {VIEWS.map((v) => (
@@ -237,6 +254,7 @@ function App() {
       </nav>
 
       {error ? <p className="notice error">{error}</p> : null}
+      {blocks.error ? <p className="notice error">Practice block: {blocks.error}</p> : null}
 
       {view === "library" ? (
         <LibraryView
@@ -250,9 +268,13 @@ function App() {
         <HistoryView />
       ) : view === "stats" ? (
         <StatsView />
+      ) : blocks.phase.kind === "break" || blocks.phase.kind === "breakOver" ? (
+        <div className="practice">
+          <BreakView blocks={blocks} />
+        </div>
       ) : drilling && book ? (
         <div className="practice">
-          <DrillView bookId={book.id} onExit={exitDrill} />
+          <DrillView bookId={book.id} onExit={exitDrill} block={blockProp} />
         </div>
       ) : (
         <div className="practice">
@@ -275,6 +297,7 @@ function App() {
               position={`${cursor.index + 1} / ${passages.length}${isLast ? " (last)" : ""}`}
               onNext={next}
               onSaved={onSaved}
+              block={blockProp}
             />
           ) : (
             <p className="notice">Loading...</p>

@@ -400,6 +400,7 @@ mod tests {
             accuracy: correct / ks.len() as f64,
             consistency: None,
             mode: "blocking".into(),
+            block_id: None,
             keystrokes: ks,
         };
         repo::save_session(conn, &s, ended_at_ms).unwrap()
