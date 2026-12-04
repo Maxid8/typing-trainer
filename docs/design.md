@@ -20,6 +20,7 @@ In scope for the first release (F1 to F4):
 - Statistics view and data export (CSV, Parquet).
 
 Later phases:
+- F3b: five bundled public domain books (D14).
 - F5: adaptive drills, Project Gutenberg browser, practice blocks (pomodoro: block and break length, daily goal, break notification, per-block analysis).
 - F6: PDF import.
 - F7: Hungarian text and keyboard layout, release pipeline, installer.
@@ -47,30 +48,51 @@ Principles:
 - The Rust side owns the database. The frontend only calls commands.
 - Import is a pipeline with a stable interface. A new format adds one `BookSource`.
 
-## 4. Import pipeline
+## 4. Import pipeline (F3)
 
 ```
-file -> BookSource::extract() -> Vec<Chapter{title, paragraphs}>
-     -> normalizer -> chunker -> books / chapters / passages
+file -> BookSource::extract() -> RawBook { title, author, lang, chapters: [ { title, paragraphs } ] }
+     -> normalizer -> chunker -> books / chapters / passages (one transaction)
 ```
 
-- `EpubSource` (F3). Reads the OPF spine. Extracts paragraphs from each XHTML document.
-- `PdfSource` (F6). Same output type. Adds header, footer and hyphenation cleanup.
-- A file hash (SHA-256) prevents duplicate imports.
+- `EpubSource` (F3). `PdfSource` (F6) returns the same `RawBook`, so the rest of the pipeline does not change.
+- A SHA-256 hash of the file bytes is stored in `books.file_hash`. Importing the same file again returns the existing book.
+- Import runs in one transaction. A failed import leaves nothing behind.
 
-### Normalizer
+### 4.1 EPUB reading (D4)
 
-- Typographic characters to ASCII: curly quotes, en and em dash, ellipsis, non-breaking space.
-- Ligatures expanded (fi, fl).
-- Whitespace collapsed. Empty paragraphs dropped.
-- Characters that cannot be typed on the layout are replaced or removed.
-- A setting keeps the original punctuation for users who want it.
+Reference case: a Calibre-converted EPUB 2 novel. It has 29 XHTML files, an NCX table of contents, front matter (title page, contents, cast list) and back matter (timeline).
 
-### Chunker
+- Container, OPF metadata, spine and table of contents: `rbook` (Apache-2.0). It reads EPUB 2 (NCX) and EPUB 3 (nav). Fallback if it does not fit: own OPF and NCX parsing on `zip` and `quick-xml`.
+- XHTML to paragraphs: `scraper` (ISC, html5ever based). It tolerates the invalid HTML that real books contain.
+- Spine order is reading order. Spine items that are not linear (`linear="no"`) are skipped.
+- Chapters come from the table of contents:
+  - A spine document with a TOC entry starts a new chapter, titled from the TOC.
+  - A spine document without a TOC entry is added to the current chapter (converters split long chapters into several files).
+  - Documents before the first TOC entry form a chapter named "Front matter".
+  - Nested TOC entries (parts and chapters) are flattened in reading order. A part heading with no text of its own produces no chapter.
+- Paragraphs: the text of block elements (`p`, `div` without block children, `h1` to `h6`, `li`, `blockquote`, `pre`). `br` becomes a space. Inline elements are joined. `script`, `style` and images are ignored.
+- The first paragraph is dropped when it equals the chapter title (ignoring case and spaces), so the user does not type "ONE" as text.
+- Front and back matter are kept as chapters. The user chooses where to start in the Library.
 
-- Passages of about 300 to 600 characters.
-- Cut at paragraph boundaries first, then at sentence boundaries.
-- A passage never splits a word.
+### 4.2 Normalizer (D11)
+
+Rules, in order:
+
+1. Unicode NFKC. This expands ligatures (fi, fl) and compatibility forms.
+2. Fixed map: `‘ ’ ‚ ′` to `'`; `“ ” „ ″` to `"`; `…` to `...`; en dash and minus to `-`; em dash and horizontal bar to `--`; non-breaking and other spaces to a normal space; soft hyphen and zero-width characters removed.
+3. Latin letters with diacritics lose the mark (é to e), using NFD and removing combining marks.
+4. Whitespace collapsed to single spaces, trimmed. Empty paragraphs dropped.
+5. Any character still outside printable ASCII is removed and counted. The import report shows the count.
+
+Keeping the original punctuation is possible later. It needs a layout-aware check of which characters are typable, which belongs to F7 (Hungarian layout).
+
+### 4.3 Chunker
+
+- Target passage length: at most 600 characters. Whole paragraphs are joined with a space while they fit.
+- A paragraph longer than 600 characters is split at sentence ends (the same rule as the typing engine). A sentence longer than 600 characters is split at the last space before the limit.
+- Passages never cross a chapter boundary. A passage never splits a word.
+- `char_count` is the character count after normalization, so it matches the JavaScript string length (all ASCII).
 
 ## 5. Typing engine
 
@@ -140,8 +162,9 @@ Analysis views (F4): `v_key_error_rate`, `v_bigram_latency`, `v_daily_trend`, `v
   - the passage is finished (`completed = 1`);
   - Esc is pressed;
   - no keystroke for 10 s (idle);
-  - the user leaves the Practice view.
-- In the last three cases, the session is cut at the last sentence end. Later keystrokes are dropped. The cursor rewinds to that sentence end, and the view shows a short "paused" note after idle.
+  - the user leaves the Practice view or jumps to another passage;
+  - the window is closing. The close handler saves first and waits at most 3 s, so a stuck save never blocks closing.
+- In all cases except the first, the session is cut at the last sentence end. Later keystrokes are dropped. The cursor rewinds to that sentence end, and the view shows a short "paused" note after idle.
 - Nothing is saved if no sentence was finished since `start_pos`.
 - Esc at a sentence end with no new keystrokes restarts the passage from the beginning.
 - The engine builds the payload: keystrokes with `pos < end_pos`, duration up to the last of them, and metrics for that range only.
@@ -149,12 +172,16 @@ Analysis views (F4): `v_key_error_rate`, `v_bigram_latency`, `v_daily_trend`, `v
 - Validation before writing: at least one keystroke, `seq` values are 0..n-1, every `typed` and `expected` is one character, `start_pos < end_pos <= char_count`.
 - `mode` is `blocking` for now.
 
-### 6.6 Commands (F2)
+### 6.6 Commands (F2, F3)
 
 | Command | Purpose |
 |---|---|
-| `list_books()` | All books. F2 uses the built-in one. |
-| `list_passages(book_id)` | Passages of a book, in order, with the chapter title. |
+| `list_books()` | All books, with chapter and passage counts and reading progress (F3). |
+| `list_passages(book_id)` | Passages of a book in reading order: id, chapter, a 60 character preview, length and a done flag. No full text, because a novel has over 1000 passages. |
+| `get_passage(passage_id)` | F3. Full text of one passage, with its book and chapter title. |
+| `import_epub(path)` | F3. Runs the import pipeline. Returns an import report: book id, title, author, chapters, passages, characters, removed characters, and whether the book already existed. |
+| `list_chapters(book_id)` | F3. Chapter ids and titles in order. |
+| `set_progress(book_id, passage_id)` | F3. Moves the bookmark to the start of a passage (chapter choice in the Library). |
 | `save_session(...)` | See 6.5. Returns the new session id. |
 | `list_sessions(limit)` | Newest first, joined with the book title, for the history view. |
 
@@ -163,6 +190,29 @@ Analysis views (F4): `v_key_error_rate`, `v_bigram_latency`, `v_daily_trend`, `v
 - Two views: Practice and History. A simple tab bar at the top.
 - Sessions are saved automatically (6.5). A small status line shows "saved" or the error.
 - History: date and time, passage source, WPM, accuracy, errors, duration. Newest first, last 100.
+
+### 6.8 Reading progress (F3, D13)
+
+- `progress` keeps one row per book: the passage and character position to continue from.
+- `save_session` updates it in the same transaction. After a finished passage it points to the start of the next passage in the book. After a partial session it points to the saved end.
+- Choosing a chapter in the Library also moves the bookmark there.
+
+### 6.9 UI (F3)
+
+- Three tabs: Library, Practice, History.
+- Library: an "Import EPUB" button (Tauri dialog plugin), the import report, and the books with author, counts, a progress bar and a Continue or Start button. The book read most recently is listed first.
+- Practice has a collapsible chapter panel on the left (button or Ctrl+B):
+  - Chapters are numbered, because titles repeat across parts ("ONE" in each part). Each shows done and total passages, or a check mark when complete.
+  - A chapter opens to its passages, each with a 60 character preview and a check mark when done. The current chapter opens automatically.
+  - A click jumps to that passage. Jumping during a session works like Esc: it saves up to the last full sentence first. The bookmark then moves to the new passage.
+- Reading is continuous by default. Enter after a finished passage goes to the next one, across chapters.
+- A passage is done when it has a finished session (`completed = 1`). This also covers passages typed in several sessions, because the last session reaches the end.
+- The Practice header shows book, chapter and "passage n of N".
+- On start the app opens the book with the most recent progress, or the built-in samples.
+
+### 6.10 Migration 3 (F3)
+
+Index `sessions (passage_id, completed)` for the done flags.
 
 ## 7. Statistics and analysis (F4)
 
@@ -177,7 +227,9 @@ Analysis views (F4): `v_key_error_rate`, `v_bigram_latency`, `v_daily_trend`, `v
 ## 8. Testing
 
 - Typing engine: Vitest. Fixed timestamps. Tests are checked by breaking the code on purpose.
-- Rust: `cargo test` for the parser, normalizer and chunker. Fixtures are public domain EPUBs from Project Gutenberg.
+- Rust: `cargo test` for the EPUB reader, normalizer and chunker (D12):
+  - Small synthetic EPUB files built in the tests (EPUB 2 with NCX and split chapters, EPUB 3 with nav, broken files). No third-party text in the repository.
+  - An ignored test runs the full pipeline on a local file named in `TT_EPUB`. It checks invariants (all ASCII, passage limits, no empty chapters) on real books without committing them.
 - Database: migrations on an in-memory database (fresh and re-run). Rollback of `save_session` on error. Validation rejects bad input. History order.
 - Manual end-to-end: import, type with errors, check stats, restart, check the bookmark.
 

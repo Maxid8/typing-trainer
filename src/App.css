@@ -76,6 +76,28 @@ body {
   background: var(--caret);
 }
 
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.icon-button {
+  font-size: 16px;
+  line-height: 1;
+  color: var(--muted);
+  background: var(--panel);
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.icon-button[aria-pressed="true"],
+.icon-button:hover {
+  color: var(--caret);
+}
+
 .brand {
   margin: 0;
   font: 600 18px var(--font-type);
@@ -110,6 +132,14 @@ body {
   color: var(--muted);
   font-size: 14px;
   font-style: italic;
+}
+
+.source .position {
+  font-style: normal;
+  font-family: var(--font-type);
+  font-size: 12px;
+  margin-left: 10px;
+  opacity: 0.8;
 }
 
 .stats {
@@ -383,4 +413,215 @@ kbd {
     transition: none;
     animation: none;
   }
+}
+
+/* Practice layout with the chapter panel */
+
+.practice {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 32px;
+}
+
+.practice .typing {
+  min-width: 0;
+}
+
+.panel {
+  width: 290px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+  border-right: 1px solid var(--panel);
+  font-size: 13px;
+}
+
+.panel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  padding: 5px 8px;
+  color: var(--text-done);
+  font: inherit;
+  cursor: pointer;
+}
+
+.panel-row:hover {
+  background: var(--panel);
+}
+
+.panel-row .label {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.panel-row.chapter {
+  font-weight: 600;
+}
+
+.panel-row.chapter.current .label {
+  color: var(--caret);
+}
+
+.panel-row .caret {
+  width: 10px;
+  color: var(--muted);
+}
+
+.panel-row .count {
+  font: 11px var(--font-type);
+  color: var(--muted);
+}
+
+.panel-row .count.complete,
+.check.done {
+  color: var(--caret);
+}
+
+.panel-passages {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0 0 0 18px;
+}
+
+.panel-row.passage {
+  color: var(--muted);
+}
+
+.panel-row.passage.current {
+  background: var(--panel);
+  color: var(--text-done);
+  box-shadow: inset 2px 0 0 var(--caret);
+}
+
+.check {
+  width: 22px;
+  flex-shrink: 0;
+  text-align: right;
+  font: 11px var(--font-type);
+}
+
+/* Library */
+
+.library {
+  max-width: 900px;
+  width: 100%;
+  margin: 0 auto;
+  overflow-y: auto;
+}
+
+.library-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 28px;
+}
+
+button.primary,
+.book-side button {
+  font: 600 13px var(--font-ui);
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 16px;
+  cursor: pointer;
+  color: var(--bg);
+  background: var(--caret);
+}
+
+.book-side button {
+  color: var(--text-done);
+  background: var(--panel);
+}
+
+.book-side button:hover {
+  color: var(--bg);
+  background: var(--caret);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.import-result {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.import-result.ok {
+  color: var(--caret);
+}
+
+.import-result.error {
+  color: var(--wrong);
+}
+
+.book-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.book {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 20px;
+  background: var(--panel);
+  border-radius: 10px;
+  border: 1px solid transparent;
+}
+
+.book.current {
+  border-color: var(--caret);
+}
+
+.book-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.book-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.book-meta {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 3px 0 10px;
+}
+
+.progress {
+  height: 4px;
+  background: var(--bg);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--caret);
+}
+
+.book-side {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.book-pct {
+  font: 600 14px var(--font-type);
+  color: var(--muted);
 }

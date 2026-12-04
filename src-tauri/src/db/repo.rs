@@ -4,7 +4,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::AppError;
+use crate::import::{ImportReport, PreparedBook};
 
+/// Book with counts and reading progress (F3).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Book {
@@ -12,18 +14,46 @@ pub struct Book {
     pub title: String,
     pub author: Option<String>,
     pub source_type: String,
+    pub chapter_count: i64,
+    pub passage_count: i64,
+    pub done_count: i64,
+    pub progress_passage_id: Option<i64>,
+    pub progress_char_pos: Option<i64>,
+    pub progress_updated_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Passage {
+pub struct Chapter {
     pub id: i64,
-    pub chapter_idx: i64,
-    pub chapter_title: Option<String>,
     pub idx: i64,
+    pub title: Option<String>,
+}
+
+/// Passage list entry, without the full text (a novel has over 1000).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PassageMeta {
+    pub id: i64,
+    pub chapter_id: i64,
+    pub idx: i64,
+    pub preview: String,
+    pub char_count: i64,
+    /// A finished session exists for this passage.
+    pub done: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PassageText {
+    pub id: i64,
+    pub book_id: i64,
+    pub chapter_title: Option<String>,
     pub text: String,
     pub char_count: i64,
 }
+
+const PREVIEW_CHARS: i64 = 60;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,33 +104,193 @@ pub struct SessionRow {
     pub keystroke_count: i64,
 }
 
+/// Books with the most recently read first, then by id.
 pub fn list_books(conn: &Connection) -> Result<Vec<Book>, AppError> {
-    let mut stmt =
-        conn.prepare("SELECT id, title, author, source_type FROM books ORDER BY id")?;
+    let mut stmt = conn.prepare(
+        "SELECT b.id, b.title, b.author, b.source_type,
+                (SELECT COUNT(*) FROM chapters c WHERE c.book_id = b.id),
+                (SELECT COUNT(*) FROM passages p JOIN chapters c ON c.id = p.chapter_id
+                  WHERE c.book_id = b.id),
+                (SELECT COUNT(*) FROM passages p JOIN chapters c ON c.id = p.chapter_id
+                  WHERE c.book_id = b.id
+                    AND EXISTS (SELECT 1 FROM sessions s WHERE s.passage_id = p.id AND s.completed = 1)),
+                g.passage_id, g.char_pos, g.updated_at_ms
+         FROM books b LEFT JOIN progress g ON g.book_id = b.id
+         ORDER BY g.updated_at_ms IS NULL, g.updated_at_ms DESC, b.id",
+    )?;
     let rows = stmt.query_map([], |r| {
-        Ok(Book { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, source_type: r.get(3)? })
+        Ok(Book {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            author: r.get(2)?,
+            source_type: r.get(3)?,
+            chapter_count: r.get(4)?,
+            passage_count: r.get(5)?,
+            done_count: r.get(6)?,
+            progress_passage_id: r.get(7)?,
+            progress_char_pos: r.get(8)?,
+            progress_updated_at_ms: r.get(9)?,
+        })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-pub fn list_passages(conn: &Connection, book_id: i64) -> Result<Vec<Passage>, AppError> {
+pub fn list_chapters(conn: &Connection, book_id: i64) -> Result<Vec<Chapter>, AppError> {
+    let mut stmt =
+        conn.prepare("SELECT id, idx, title FROM chapters WHERE book_id = ?1 ORDER BY idx")?;
+    let rows = stmt.query_map([book_id], |r| Ok(Chapter { id: r.get(0)?, idx: r.get(1)?, title: r.get(2)? }))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// All passages of a book in reading order, with a short preview and a done flag.
+pub fn list_passages(conn: &Connection, book_id: i64) -> Result<Vec<PassageMeta>, AppError> {
     let mut stmt = conn.prepare(
-        "SELECT p.id, c.idx, c.title, p.idx, p.text, p.char_count
+        "SELECT p.id, p.chapter_id, p.idx, substr(p.text, 1, ?2), p.char_count,
+                EXISTS (SELECT 1 FROM sessions s WHERE s.passage_id = p.id AND s.completed = 1)
          FROM passages p JOIN chapters c ON c.id = p.chapter_id
          WHERE c.book_id = ?1
          ORDER BY c.idx, p.idx",
     )?;
-    let rows = stmt.query_map([book_id], |r| {
-        Ok(Passage {
+    let rows = stmt.query_map(params![book_id, PREVIEW_CHARS], |r| {
+        Ok(PassageMeta {
             id: r.get(0)?,
-            chapter_idx: r.get(1)?,
-            chapter_title: r.get(2)?,
-            idx: r.get(3)?,
-            text: r.get(4)?,
-            char_count: r.get(5)?,
+            chapter_id: r.get(1)?,
+            idx: r.get(2)?,
+            preview: r.get(3)?,
+            char_count: r.get(4)?,
+            done: r.get(5)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn get_passage(conn: &Connection, passage_id: i64) -> Result<PassageText, AppError> {
+    conn.query_row(
+        "SELECT p.id, c.book_id, c.title, p.text, p.char_count
+         FROM passages p JOIN chapters c ON c.id = p.chapter_id WHERE p.id = ?1",
+        [passage_id],
+        |r| {
+            Ok(PassageText {
+                id: r.get(0)?,
+                book_id: r.get(1)?,
+                chapter_title: r.get(2)?,
+                text: r.get(3)?,
+                char_count: r.get(4)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(|| invalid(format!("unknown passage {passage_id}")))
+}
+
+/// Inserts a prepared book with chapters and passages in one transaction.
+pub fn insert_book(
+    conn: &mut Connection,
+    book: &PreparedBook,
+    source_type: &str,
+    file_hash: Option<&str>,
+    now_ms: i64,
+) -> Result<i64, AppError> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO books (title, author, lang, source_type, file_hash, imported_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![book.title, book.author, book.lang, source_type, file_hash, now_ms],
+    )?;
+    let book_id = tx.last_insert_rowid();
+    {
+        let mut ins_ch = tx.prepare("INSERT INTO chapters (book_id, idx, title) VALUES (?1, ?2, ?3)")?;
+        let mut ins_p = tx.prepare(
+            "INSERT INTO passages (chapter_id, idx, text, char_count) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (ci, ch) in book.chapters.iter().enumerate() {
+            ins_ch.execute(params![book_id, ci as i64, ch.title])?;
+            let chapter_id = tx.last_insert_rowid();
+            for (pi, text) in ch.passages.iter().enumerate() {
+                ins_p.execute(params![chapter_id, pi as i64, text, text.chars().count() as i64])?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(book_id)
+}
+
+/// Import report for a book that is already in the database, found by file hash.
+pub fn book_report_by_hash(conn: &Connection, hash: &str) -> Result<Option<ImportReport>, AppError> {
+    Ok(conn
+        .query_row(
+            "SELECT b.id, b.title, b.author,
+                    (SELECT COUNT(*) FROM chapters c WHERE c.book_id = b.id),
+                    (SELECT COUNT(*) FROM passages p JOIN chapters c ON c.id = p.chapter_id WHERE c.book_id = b.id),
+                    (SELECT COALESCE(SUM(p.char_count), 0) FROM passages p JOIN chapters c ON c.id = p.chapter_id WHERE c.book_id = b.id)
+             FROM books b WHERE b.file_hash = ?1",
+            [hash],
+            |r| {
+                Ok(ImportReport {
+                    book_id: r.get(0)?,
+                    title: r.get(1)?,
+                    author: r.get(2)?,
+                    chapters: r.get::<_, i64>(3)? as usize,
+                    passages: r.get::<_, i64>(4)? as usize,
+                    chars: r.get::<_, i64>(5)? as usize,
+                    removed_chars: 0,
+                    already_imported: true,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Moves the bookmark of a book to the start of a passage (D13).
+pub fn set_progress(conn: &Connection, book_id: i64, passage_id: i64, now_ms: i64) -> Result<(), AppError> {
+    let owner: Option<i64> = conn
+        .query_row(
+            "SELECT c.book_id FROM passages p JOIN chapters c ON c.id = p.chapter_id WHERE p.id = ?1",
+            [passage_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if owner != Some(book_id) {
+        return Err(invalid(format!("passage {passage_id} is not in book {book_id}")));
+    }
+    upsert_progress(conn, book_id, passage_id, 0, now_ms)?;
+    Ok(())
+}
+
+fn upsert_progress(conn: &Connection, book_id: i64, passage_id: i64, char_pos: i64, now_ms: i64) -> rusqlite::Result<usize> {
+    conn.execute(
+        "INSERT INTO progress (book_id, passage_id, char_pos, updated_at_ms) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (book_id) DO UPDATE SET passage_id = excluded.passage_id,
+             char_pos = excluded.char_pos, updated_at_ms = excluded.updated_at_ms",
+        params![book_id, passage_id, char_pos, now_ms],
+    )
+}
+
+/// The bookmark after a saved session: the saved end, or the next passage of
+/// the book when the passage was finished (the end of the book stays put).
+fn progress_after_save(conn: &Connection, s: &NewSession, ended_at_ms: i64) -> rusqlite::Result<()> {
+    let (book_id, chapter_idx, idx): (i64, i64, i64) = conn.query_row(
+        "SELECT c.book_id, c.idx, p.idx FROM passages p JOIN chapters c ON c.id = p.chapter_id WHERE p.id = ?1",
+        [s.passage_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let next: Option<i64> = if s.completed {
+        conn.query_row(
+            "SELECT p.id FROM passages p JOIN chapters c ON c.id = p.chapter_id
+             WHERE c.book_id = ?1 AND (c.idx > ?2 OR (c.idx = ?2 AND p.idx > ?3))
+             ORDER BY c.idx, p.idx LIMIT 1",
+            params![book_id, chapter_idx, idx],
+            |r| r.get(0),
+        )
+        .optional()?
+    } else {
+        None
+    };
+    match next {
+        Some(next_id) => upsert_progress(conn, book_id, next_id, 0, ended_at_ms)?,
+        None => upsert_progress(conn, book_id, s.passage_id, s.end_pos, ended_at_ms)?,
+    };
+    Ok(())
 }
 
 fn invalid(msg: impl Into<String>) -> AppError {
@@ -196,6 +386,8 @@ pub fn save_session(
         }
     }
 
+    progress_after_save(&tx, s, ended_at_ms)?;
+
     // Dropping `tx` without commit rolls back, so every `?` above is safe.
     tx.commit()?;
     Ok(session_id)
@@ -240,9 +432,27 @@ mod tests {
     use super::*;
     use crate::db::test_conn;
 
-    fn first_passage(conn: &Connection) -> Passage {
-        let book = &list_books(conn).unwrap()[0];
-        list_passages(conn, book.id).unwrap().remove(0)
+    fn builtin_id(conn: &Connection) -> i64 {
+        list_books(conn).unwrap().iter().find(|b| b.source_type == "builtin").unwrap().id
+    }
+
+    fn nth_passage(conn: &Connection, n: usize) -> PassageText {
+        let id = list_passages(conn, builtin_id(conn)).unwrap()[n].id;
+        get_passage(conn, id).unwrap()
+    }
+
+    fn first_passage(conn: &Connection) -> PassageText {
+        nth_passage(conn, 0)
+    }
+
+    fn progress(conn: &Connection, book_id: i64) -> Option<(i64, i64)> {
+        conn.query_row(
+            "SELECT passage_id, char_pos FROM progress WHERE book_id = ?1",
+            [book_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .unwrap()
     }
 
     fn keys(start: i64, n: i64) -> Vec<NewKeystroke> {
@@ -258,7 +468,7 @@ mod tests {
             .collect()
     }
 
-    fn session(passage: &Passage, start: i64, end: i64) -> NewSession {
+    fn session(passage: &PassageText, start: i64, end: i64) -> NewSession {
         NewSession {
             passage_id: passage.id,
             start_pos: start,
@@ -284,12 +494,17 @@ mod tests {
         let books = list_books(&conn).unwrap();
         assert_eq!(books.len(), 1);
         assert_eq!(books[0].source_type, "builtin");
+        assert_eq!((books[0].chapter_count, books[0].passage_count, books[0].done_count), (5, 5, 0));
+        assert_eq!(books[0].progress_passage_id, None);
+
         let passages = list_passages(&conn, books[0].id).unwrap();
         assert_eq!(passages.len(), 5);
-        assert!(passages[0].text.starts_with("It is a truth universally acknowledged"));
-        assert_eq!(passages[0].char_count, passages[0].text.chars().count() as i64);
-        let idxs: Vec<i64> = passages.iter().map(|p| p.chapter_idx).collect();
-        assert_eq!(idxs, vec![0, 1, 2, 3, 4]);
+        assert_eq!(passages[0].preview.len(), PREVIEW_CHARS as usize);
+        let p = get_passage(&conn, passages[0].id).unwrap();
+        assert!(p.text.starts_with("It is a truth universally acknowledged"));
+        assert!(p.text.starts_with(&passages[0].preview));
+        assert_eq!(p.char_count, p.text.chars().count() as i64);
+        assert_eq!(list_chapters(&conn, books[0].id).unwrap().len(), 5);
     }
 
     #[test]
@@ -392,5 +607,65 @@ mod tests {
         assert!(s.completed);
         save_session(&mut conn, &s, 5_000).unwrap();
         assert!(list_sessions(&conn, 1).unwrap()[0].completed);
+    }
+
+    #[test]
+    fn partial_save_moves_bookmark_to_saved_end() {
+        let mut conn = test_conn();
+        let p = first_passage(&conn);
+        save_session(&mut conn, &session(&p, 0, 40), 1_000).unwrap();
+        assert_eq!(progress(&conn, p.book_id), Some((p.id, 40)));
+        assert!(!list_passages(&conn, p.book_id).unwrap()[0].done);
+    }
+
+    #[test]
+    fn finished_passage_moves_bookmark_to_next_passage_and_marks_done() {
+        let mut conn = test_conn();
+        let p = first_passage(&conn);
+        let second = nth_passage(&conn, 1);
+        save_session(&mut conn, &session(&p, 0, 40), 1_000).unwrap();
+        save_session(&mut conn, &session(&p, 40, p.char_count), 2_000).unwrap();
+
+        assert_eq!(progress(&conn, p.book_id), Some((second.id, 0)));
+        let metas = list_passages(&conn, p.book_id).unwrap();
+        assert_eq!(metas.iter().map(|m| m.done).collect::<Vec<_>>(), vec![true, false, false, false, false]);
+        let book = &list_books(&conn).unwrap()[0];
+        assert_eq!(book.done_count, 1);
+        assert_eq!(book.progress_passage_id, Some(second.id));
+    }
+
+    #[test]
+    fn finishing_the_last_passage_keeps_the_bookmark_at_its_end() {
+        let mut conn = test_conn();
+        let last = nth_passage(&conn, 4);
+        save_session(&mut conn, &session(&last, 0, last.char_count), 1_000).unwrap();
+        assert_eq!(progress(&conn, last.book_id), Some((last.id, last.char_count)));
+    }
+
+    #[test]
+    fn set_progress_checks_the_book() {
+        let conn = test_conn();
+        let p = nth_passage(&conn, 2);
+        set_progress(&conn, p.book_id, p.id, 5).unwrap();
+        assert_eq!(progress(&conn, p.book_id), Some((p.id, 0)));
+        assert!(matches!(set_progress(&conn, p.book_id + 1, p.id, 5), Err(AppError::Invalid(_))));
+    }
+
+    #[test]
+    fn recently_read_books_come_first() {
+        let mut conn = test_conn();
+        let book = crate::import::PreparedBook {
+            title: "Other".into(),
+            author: None,
+            lang: "en".into(),
+            chapters: vec![crate::import::PreparedChapter { title: "C".into(), passages: vec!["Text.".into()] }],
+            removed_chars: 0,
+        };
+        let other = insert_book(&mut conn, &book, "epub", Some("hash"), 0).unwrap();
+        let other_passage = list_passages(&conn, other).unwrap()[0].id;
+        set_progress(&conn, other, other_passage, 10).unwrap();
+        let ids: Vec<i64> = list_books(&conn).unwrap().iter().map(|b| b.id).collect();
+        assert_eq!(ids[0], other);
+        assert_eq!(get_passage(&conn, other_passage).unwrap().text, "Text.");
     }
 }

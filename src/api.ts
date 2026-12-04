@@ -8,15 +8,46 @@ export interface Book {
   title: string;
   author: string | null;
   sourceType: string;
+  chapterCount: number;
+  passageCount: number;
+  doneCount: number;
+  progressPassageId: number | null;
+  progressCharPos: number | null;
+  progressUpdatedAtMs: number | null;
 }
 
-export interface Passage {
+export interface Chapter {
   id: number;
-  chapterIdx: number;
-  chapterTitle: string | null;
   idx: number;
+  title: string | null;
+}
+
+export interface PassageMeta {
+  id: number;
+  chapterId: number;
+  idx: number;
+  preview: string;
+  charCount: number;
+  done: boolean;
+}
+
+export interface PassageText {
+  id: number;
+  bookId: number;
+  chapterTitle: string | null;
   text: string;
   charCount: number;
+}
+
+export interface ImportReport {
+  bookId: number;
+  title: string;
+  author: string | null;
+  chapters: number;
+  passages: number;
+  chars: number;
+  removedChars: number;
+  alreadyImported: boolean;
 }
 
 export interface SessionRow {
@@ -39,7 +70,16 @@ export interface SessionRow {
 
 export const listBooks = () => invoke<Book[]>("list_books");
 
-export const listPassages = (bookId: number) => invoke<Passage[]>("list_passages", { bookId });
+export const listPassages = (bookId: number) => invoke<PassageMeta[]>("list_passages", { bookId });
+
+export const listChapters = (bookId: number) => invoke<Chapter[]>("list_chapters", { bookId });
+
+export const getPassage = (passageId: number) => invoke<PassageText>("get_passage", { passageId });
+
+export const setProgress = (bookId: number, passageId: number) =>
+  invoke<void>("set_progress", { bookId, passageId });
+
+export const importEpub = (path: string) => invoke<ImportReport>("import_epub", { path });
 
 export const listSessions = (limit: number) => invoke<SessionRow[]>("list_sessions", { limit });
 

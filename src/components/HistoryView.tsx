@@ -57,7 +57,7 @@ export function HistoryView() {
             <tr key={r.id}>
               <td>{dateFormat.format(new Date(r.startedAtMs))}</td>
               <td className="text-cell">
-                {r.chapterTitle ?? r.bookTitle}
+                {r.chapterTitle ? `${r.bookTitle} · ${r.chapterTitle}` : r.bookTitle}
                 {r.completed ? <span className="badge" title="Passage finished">done</span> : null}
               </td>
               <td className="num">{r.endPos - r.startPos}</td>

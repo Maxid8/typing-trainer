@@ -54,6 +54,10 @@ Decision: evaluate `rbook` first in F3. Fall back to the own parser if it does n
 
 Consequences: run a license check of all dependencies before each release (for example `cargo deny`).
 
+Update (2026-12-04, F3 design): `rbook` 0.7.13 (Apache-2.0) for container, OPF and table of contents. `scraper` 0.29 (ISC) for XHTML paragraphs. If `rbook` does not fit, own OPF and NCX parsing on `zip` (MIT) and `quick-xml` (MIT). The final choice is recorded here after implementation.
+
+Result (F3a): `rbook` fits. It reads metadata, spine (with `linear`), and a flattened table of contents with manifest links. Its writer builds the synthetic test EPUBs, so no `zip` dependency is needed. The own parser fallback was not needed.
+
 ## D5. Error handling mode while typing
 
 Status: accepted (2026-12-04)
@@ -120,4 +124,52 @@ Decision: save up to the last finished sentence. A session closes when the passa
 
 Sentence end: the position after `.`, `!` or `?` (and any closing quotes), when the next character is a space or the text ends. Lines on screen are not used, because they depend on the window width. Abbreviations such as "Mr." create extra boundaries. This only makes saving more frequent.
 
-Consequences: `sessions` gets `start_pos`, `end_pos` and `completed`. One passage can span several sessions. Metrics cover only the saved range. Closing the window loses at most the current sentence.
+Consequences: `sessions` gets `start_pos`, `end_pos` and `completed`. One passage can span several sessions. Metrics cover only the saved range. Closing the window loses at most the current sentence. A crash or power loss loses the open session.
+
+Fix (F3a test, 2026-12-04): closing the window first discarded the whole open session, because React cleanup does not run when the window is destroyed. The app now saves in the Tauri `onCloseRequested` handler (needs `core:window:allow-destroy`).
+
+## D11. Text normalization
+
+Status: accepted (2026-12-04)
+
+Context: the reference book uses curly single quotes for dialogue (8016), ellipses (171), em dashes (82), en dashes (62) and a few accented letters. None of these is on a US keyboard.
+
+Options for the em dash:
+- `-`. Short, but it looks like a hyphen and changes meaning ("well-known" vs. an interruption).
+- ` - ` with spaces. Needs rules for spacing next to quotes and punctuation.
+- `--`. The common plain-text convention. No spacing rules.
+
+Decision: the rule list in design 4.2. The em dash becomes `--`. Accents are removed. Anything left outside printable ASCII is removed and counted.
+
+Consequences: the typed text differs slightly from the book. The original punctuation option waits for F7.
+
+## D12. Test fixtures for import
+
+Status: accepted (2026-12-04)
+
+Options:
+- Public domain EPUBs from Project Gutenberg in the repository.
+- Synthetic EPUB files built by the tests.
+- The user's own books.
+
+Decision: synthetic EPUBs for unit tests. They are small, cover exact edge cases, and carry no license text. Real books are checked by an ignored test that reads a local path from `TT_EPUB`. The user's books are never committed.
+
+## D13. Where reading progress is updated
+
+Status: accepted (2026-12-04)
+
+Options:
+- The frontend calls a separate `set_progress` after each save.
+- `save_session` updates `progress` in its transaction.
+
+Decision: inside `save_session`. The bookmark can never point past what was saved, and there is one call less. Choosing a chapter in the Library uses a small `set_progress` command.
+
+## D14. Bundled public domain books (F3b)
+
+Status: accepted (2026-12-04)
+
+Context: the app should ship with five well-known books in different genres. Project Gutenberg texts are public domain in the United States. In Hungary and the EU, copyright lasts 70 years after the author's death.
+
+Decision: only authors who died before 1955, and no translations. Selection: The Adventures of Sherlock Holmes (Doyle), Pride and Prejudice (Austen), Dracula (Stoker), The War of the Worlds (Wells), Treasure Island (Stevenson). A tool script downloads them once, removes the Project Gutenberg header, license and every reference to Project Gutenberg, and runs them through the import pipeline. The app ships the result and loads it on first start.
+
+Consequences: the installer grows by a few MB. The tool script and the selection rule are documented, so the result is reproducible.

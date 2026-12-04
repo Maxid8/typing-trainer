@@ -1,73 +1,236 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { TypingView } from "./components/TypingView";
 import { HistoryView } from "./components/HistoryView";
-import { listBooks, listPassages, type Passage } from "./api";
+import { LibraryView } from "./components/LibraryView";
+import { ChapterPanel } from "./components/ChapterPanel";
+import {
+  getPassage,
+  listBooks,
+  listChapters,
+  listPassages,
+  setProgress,
+  whenSavesSettled,
+  type Book,
+  type Chapter,
+  type PassageMeta,
+  type PassageText,
+} from "./api";
+import type { SessionPayload } from "./engine/session";
+import { flushOpenSession } from "./sessionFlush";
 import "./App.css";
 
-type View = "practice" | "history";
+type View = "library" | "practice" | "history";
+
+const VIEWS: { id: View; label: string }[] = [
+  { id: "library", label: "Library" },
+  { id: "practice", label: "Practice" },
+  { id: "history", label: "History" },
+];
+
+const CLOSE_SAVE_TIMEOUT_MS = 3000;
+
+interface Cursor {
+  index: number;
+  startPos: number;
+  /** Changes on every jump, so jumping to the same passage restarts it. */
+  nonce: number;
+  /** Set when the user chose the position, so the bookmark must follow. */
+  jumped: boolean;
+}
 
 function App() {
   const [view, setView] = useState<View>("practice");
-  const [passages, setPassages] = useState<Passage[] | null>(null);
+  const [book, setBook] = useState<Book | null>(null);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [passages, setPassages] = useState<PassageMeta[]>([]);
+  const [cursor, setCursor] = useState<Cursor>({ index: 0, startPos: 0, nonce: 0, jumped: false });
+  const [passage, setPassage] = useState<PassageText | null>(null);
+  const [panelOpen, setPanelOpen] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [index, setIndex] = useState(0);
+  const nonce = useRef(0);
 
-  // F2 uses the built-in sample book. EPUB books arrive in F3.
+  const openBook = useCallback(async (b: Book) => {
+    try {
+      await whenSavesSettled();
+      const [chs, ps] = await Promise.all([listChapters(b.id), listPassages(b.id)]);
+      const at = ps.findIndex((p) => p.id === b.progressPassageId);
+      setBook(b);
+      setChapters(chs);
+      setPassages(ps);
+      setPassage(null);
+      setCursor({
+        index: Math.max(0, at),
+        startPos: at >= 0 ? (b.progressCharPos ?? 0) : 0,
+        nonce: ++nonce.current,
+        jumped: false,
+      });
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+
+  // Start with the most recently read book (list_books sorts it first).
   useEffect(() => {
     listBooks()
       .then((books) => {
-        const builtin = books.find((b) => b.sourceType === "builtin");
-        if (!builtin) throw new Error("built-in sample book is missing");
-        return listPassages(builtin.id);
+        if (books.length === 0) throw new Error("no books in the database");
+        return openBook(books[0]);
       })
-      .then(setPassages)
       .catch((e) => setError(String(e)));
-  }, []);
+  }, [openBook]);
+
+  const current = passages[cursor.index] ?? null;
+
+  // Load the text of the current passage.
+  useEffect(() => {
+    if (!current) return;
+    let cancelled = false;
+    getPassage(current.id)
+      .then((p) => !cancelled && setPassage(p))
+      .catch((e) => !cancelled && setError(String(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [current?.id, cursor.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A jump moves the bookmark, after the old session's save has finished (D13).
+  useEffect(() => {
+    if (!cursor.jumped || !book || !current) return;
+    whenSavesSettled()
+      .then(() => setProgress(book.id, current.id))
+      .catch((e) => setError(String(e)));
+  }, [cursor.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const jump = useCallback(
+    (passageId: number) => {
+      const index = passages.findIndex((p) => p.id === passageId);
+      if (index < 0) return;
+      setPassage(null);
+      setCursor({ index, startPos: 0, nonce: ++nonce.current, jumped: true });
+      setView("practice");
+    },
+    [passages],
+  );
 
   const next = useCallback(() => {
-    setIndex((i) => (passages ? (i + 1) % passages.length : 0));
-  }, [passages]);
+    setCursor((c) =>
+      c.index + 1 < passages.length
+        ? { index: c.index + 1, startPos: 0, nonce: ++nonce.current, jumped: false }
+        : c,
+    );
+  }, [passages.length]);
 
-  const passage = passages?.[index];
+  const onSaved = useCallback((passageId: number, payload: SessionPayload) => {
+    if (!payload.completed) return;
+    setPassages((ps) => ps.map((p) => (p.id === passageId ? { ...p, done: true } : p)));
+  }, []);
+
+  // Closing the window: save the open session first, but never block closing
+  // for more than CLOSE_SAVE_TIMEOUT_MS.
+  useEffect(() => {
+    const unlisten = getCurrentWindow().onCloseRequested(async () => {
+      flushOpenSession();
+      await Promise.race([
+        whenSavesSettled(),
+        new Promise((resolve) => setTimeout(resolve, CLOSE_SAVE_TIMEOUT_MS)),
+      ]);
+    });
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  }, []);
+
+  // Ctrl+B toggles the chapter panel. Ctrl keys never reach the typing engine.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setPanelOpen((o) => !o);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const chapterTitle = passage?.chapterTitle ?? "";
+  const isLast = cursor.index + 1 >= passages.length;
 
   return (
     <main className="app">
       <nav className="topbar">
-        <h1 className="brand">
-          typing<span>trainer</span>
-        </h1>
-        <div className="tabs" role="tablist">
-          {(["practice", "history"] as const).map((v) => (
+        <div className="topbar-left">
+          {view === "practice" ? (
             <button
-              key={v}
+              className="icon-button"
+              title="Chapters (Ctrl+B)"
+              aria-pressed={panelOpen}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setPanelOpen((o) => !o)}
+            >
+              {"☰"}
+            </button>
+          ) : null}
+          <h1 className="brand">
+            typing<span>trainer</span>
+          </h1>
+        </div>
+        <div className="tabs" role="tablist">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
               role="tab"
-              aria-selected={view === v}
-              className={view === v ? "tab active" : "tab"}
+              aria-selected={view === v.id}
+              className={view === v.id ? "tab active" : "tab"}
               // Keep keyboard focus off the button, so Space never "clicks" it while typing.
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setView(v)}
+              onClick={() => setView(v.id)}
             >
-              {v === "practice" ? "Practice" : "History"}
+              {v.label}
             </button>
           ))}
         </div>
       </nav>
 
-      {error ? (
-        <p className="notice error">Could not load passages: {error}</p>
+      {error ? <p className="notice error">{error}</p> : null}
+
+      {view === "library" ? (
+        <LibraryView
+          currentBookId={book?.id ?? null}
+          onOpen={(b) => {
+            openBook(b);
+            setView("practice");
+          }}
+        />
       ) : view === "history" ? (
         <HistoryView />
-      ) : passage ? (
-        // The key remounts the view, so each passage starts from a clean state.
-        <TypingView
-          key={passage.id}
-          passageId={passage.id}
-          text={passage.text}
-          source={passage.chapterTitle ?? ""}
-          onNext={next}
-        />
       ) : (
-        <p className="notice">Loading...</p>
+        <div className="practice">
+          {panelOpen && book ? (
+            <ChapterPanel
+              chapters={chapters}
+              passages={passages}
+              currentPassageId={current?.id ?? null}
+              onJump={jump}
+            />
+          ) : null}
+          {passage && current && passage.id === current.id && book ? (
+            // The key remounts the view, so each passage (or jump) starts clean.
+            <TypingView
+              key={`${passage.id}-${cursor.nonce}`}
+              passageId={passage.id}
+              text={passage.text}
+              startPos={cursor.startPos}
+              title={book.sourceType === "builtin" ? chapterTitle : `${book.title} · ${chapterTitle}`}
+              position={`${cursor.index + 1} / ${passages.length}${isLast ? " (last)" : ""}`}
+              onNext={next}
+              onSaved={onSaved}
+            />
+          ) : (
+            <p className="notice">Loading...</p>
+          )}
+        </div>
       )}
     </main>
   );

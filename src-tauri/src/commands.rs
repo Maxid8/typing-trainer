@@ -4,7 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::State;
 
-use crate::db::repo::{self, Book, NewSession, Passage, SessionRow};
+use crate::db::repo::{self, Book, Chapter, NewSession, PassageMeta, PassageText, SessionRow};
+use crate::import::{self, ImportReport};
 use crate::db::{AppError, Db};
 
 const MAX_HISTORY: i64 = 1000;
@@ -27,9 +28,37 @@ pub fn list_books(db: State<Db>) -> Result<Vec<Book>, AppError> {
 }
 
 #[tauri::command]
-pub fn list_passages(db: State<Db>, book_id: i64) -> Result<Vec<Passage>, AppError> {
+pub fn list_passages(db: State<Db>, book_id: i64) -> Result<Vec<PassageMeta>, AppError> {
     let conn = lock(&db)?;
     repo::list_passages(&conn, book_id)
+}
+
+#[tauri::command]
+pub fn list_chapters(db: State<Db>, book_id: i64) -> Result<Vec<Chapter>, AppError> {
+    let conn = lock(&db)?;
+    repo::list_chapters(&conn, book_id)
+}
+
+#[tauri::command]
+pub fn get_passage(db: State<Db>, passage_id: i64) -> Result<PassageText, AppError> {
+    let conn = lock(&db)?;
+    repo::get_passage(&conn, passage_id)
+}
+
+#[tauri::command]
+pub fn set_progress(db: State<Db>, book_id: i64, passage_id: i64) -> Result<(), AppError> {
+    let conn = lock(&db)?;
+    repo::set_progress(&conn, book_id, passage_id, now_ms()?)
+}
+
+/// Async, so parsing a large book does not block the UI thread.
+#[tauri::command]
+pub async fn import_epub(db: State<'_, Db>, path: String) -> Result<ImportReport, AppError> {
+    let bytes = std::fs::read(&path)
+        .map_err(|e| AppError::Invalid(format!("cannot read {path}: {e}")))?;
+    let now = now_ms()?;
+    let mut conn = lock(&db)?;
+    import::import_epub_bytes(&mut conn, bytes, now)
 }
 
 #[tauri::command]

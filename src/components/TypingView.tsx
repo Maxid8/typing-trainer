@@ -5,17 +5,25 @@ import {
   isFinished,
   keyFromEvent,
   pressKey,
+  rewindTo,
   type EngineState,
 } from "../engine/typingEngine";
 import { elapsedMs, summarize, wpm, accuracy } from "../engine/metrics";
 import { buildSessionPayload, closeSession, type SessionPayload } from "../engine/session";
 import { saveSession } from "../api";
+import { registerFlush } from "../sessionFlush";
 
 interface Props {
   passageId: number;
   text: string;
-  source: string;
+  /** Resume position inside the passage (bookmark). */
+  startPos: number;
+  title: string;
+  /** For example "12 / 1344". */
+  position: string;
   onNext: () => void;
+  /** Called after a successful save. */
+  onSaved?: (passageId: number, payload: SessionPayload) => void;
 }
 
 const TICK_MS = 200;
@@ -33,10 +41,15 @@ function pct(x: number): string {
   return `${Math.round(x * 100)}%`;
 }
 
-export function TypingView({ passageId, text, source, onNext }: Props) {
+function initialState(text: string, startPos: number): EngineState {
+  const fresh = createEngine(text);
+  return startPos > 0 && startPos < text.length ? rewindTo(fresh, startPos) : fresh;
+}
+
+export function TypingView({ passageId, text, startPos, title, position, onNext, onSaved }: Props) {
   // The ref is the source of truth, so fast key events never see a stale state.
   // React state mirrors it for rendering.
-  const engineRef = useRef<EngineState>(createEngine(text));
+  const engineRef = useRef<EngineState>(initialState(text, startPos));
   const [state, setState] = useState(engineRef.current);
   const [now, setNow] = useState(() => performance.now());
   const [offset, setOffset] = useState(0);
@@ -57,12 +70,13 @@ export function TypingView({ passageId, text, source, onNext }: Props) {
       if (!payload) return;
       const chars = payload.endPos - payload.startPos;
       saveSession(passageId, payload)
-        .then(() =>
-          setSaveStatus({ kind: "ok", text: `Saved ${chars} chars at ${Math.round(payload.wpm)} wpm` }),
-        )
+        .then(() => {
+          setSaveStatus({ kind: "ok", text: `Saved ${chars} chars at ${Math.round(payload.wpm)} wpm` });
+          onSaved?.(passageId, payload);
+        })
         .catch((e) => setSaveStatus({ kind: "error", text: `Save failed: ${String(e)}` }));
     },
-    [passageId],
+    [passageId, onSaved],
   );
 
   /** Esc, idle: save up to the last full sentence and rewind there. */
@@ -117,6 +131,16 @@ export function TypingView({ passageId, text, source, onNext }: Props) {
     return () => window.clearTimeout(id);
   }, [state.keystrokes.length, started, finished, close]);
 
+  // The window close handler in App can close this session (D10).
+  useEffect(
+    () =>
+      registerFlush(() => {
+        const s = engineRef.current;
+        if (!isFinished(s) && s.keystrokes.length > 0) close();
+      }),
+    [close],
+  );
+
   // Leaving the view (or the app switching passage) closes the session.
   useEffect(() => {
     return () => {
@@ -152,7 +176,9 @@ export function TypingView({ passageId, text, source, onNext }: Props) {
   return (
     <section className="typing">
       <header className="typing-bar">
-        <span className="source">{source}</span>
+        <span className="source">
+          {title} <span className="position">{position}</span>
+        </span>
         <span className="stats">
           <Stat label="wpm" value={started ? Math.round(liveWpm).toString() : "-"} />
           <Stat label="acc" value={started ? pct(liveAcc) : "-"} />

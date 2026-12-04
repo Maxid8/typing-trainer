@@ -8,7 +8,7 @@ use super::{seed, AppError};
 type Migration = fn(&Transaction) -> rusqlite::Result<()>;
 
 /// Ordered list. Never edit or reorder a released migration; add a new one.
-const MIGRATIONS: &[Migration] = &[m001_schema, seed::m002_builtin_passages];
+const MIGRATIONS: &[Migration] = &[m001_schema, seed::m002_builtin_passages, m003_session_passage_index];
 
 pub fn latest_version() -> i64 {
     MIGRATIONS.len() as i64
@@ -111,6 +111,11 @@ fn m001_schema(tx: &Transaction) -> rusqlite::Result<()> {
         );
         ",
     )
+}
+
+/// F3: "done" marks per passage look up finished sessions by passage.
+fn m003_session_passage_index(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch("CREATE INDEX ix_sessions_passage ON sessions (passage_id, completed);")
 }
 
 #[cfg(test)]
