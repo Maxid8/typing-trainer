@@ -228,3 +228,65 @@ Options:
 - Hand-written SVG. Full control, more code.
 
 Decision: ECharts for charts. The keyboard heatmap is hand-written SVG, because it is a keyboard, not a chart grid. User request: a line chart of WPM per session, with the sessions in time order on the x axis.
+
+## D20. Drill source and storage
+
+Status: accepted (2026-12-04)
+
+Context: F5a drills target the user's weak bigrams and keys (design 8.1). The text should stay the user's own book, not word lists.
+
+Options for the source:
+- Sentences of the current book, all books as a fallback.
+- Sentences of all books.
+- Generated word lists from a dictionary.
+
+Options for storage:
+- A drill as a passage of a hidden "drill" book. Sessions, the facts view, the Stats tab and the export keep working.
+- A new `drills` table, and sessions pointing to either a passage or a drill. Every query and view needs a second branch, and `sessions.passage_id` must become nullable (a table rebuild in SQLite).
+
+Decision: current book first, all books as a fallback; a hidden drill book for storage (`books.kind = 'drill'`), plus `drills`, `drill_targets` and `drill_sources`. A new `kind` column instead of a new `source_type` value, because `source_type` has a CHECK constraint that SQLite can only change by rebuilding the table.
+
+Consequences: drill sessions are left out of the default "All books" statistics, because drill text is denser in weak units and would pull the main numbers down. They have their own "Drills" filter.
+
+## D21. Weakness score
+
+Status: accepted (2026-12-04)
+
+Options:
+- Raw mean interval or error rate. Small samples rank by luck.
+- Lower bound of a confidence interval. Correct, but harder to explain in the app.
+- Shrinkage towards the user's overall value with a fixed prior weight K.
+
+Decision: shrinkage with K = 20, weakness as a ratio to the overall value (design 8.1). Simple, explainable in one sentence, and testable with fixed numbers.
+
+Consequences: a unit needs many slow occurrences to rank high. K and the thresholds are constants in one place, tuned once there is data.
+
+## D22. Practice blocks
+
+Status: accepted (2026-12-04)
+
+Context: the user asked for a pomodoro module (2026-12-04). Practice already stops after 10 s idle (D10).
+
+Options for the clock:
+- Wall clock from block start. A phone call in the middle uses up the block.
+- Active typing time only (sum of session durations).
+
+Options for the end of a block:
+- Hard stop when the time is up.
+- Stop at the next sentence end.
+
+Decision: active time, stop at the next sentence end, defaults 25/5 minutes and 4 blocks a day, all configurable. Break end notification with the official Tauri notification plugin.
+
+Consequences: a block can run a few seconds over. Blocks are optional, so free practice does not change.
+
+## D23. Gutenberg catalogue and download
+
+Status: proposed (2026-12-04), blocked on a policy check
+
+Options for the catalogue:
+- Gutendex, a community JSON API over the Project Gutenberg catalogue (MIT-licensed code, [repository](https://github.com/garethbjohnson/gutendex)). A third-party service the app would depend on.
+- Project Gutenberg's own offline catalogue files, downloaded once and searched locally. No third party, works offline after the first download. Format and size to check.
+
+Download: one EPUB per user click from gutenberg.org, with a plain app User-Agent.
+
+Open: the Project Gutenberg robot access and terms pages were unavailable on 2026-12-04 (maintenance), and Gutendex refused automated requests. The choice waits until both are read. F3b (bundled books) waits on the same site.

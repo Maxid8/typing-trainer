@@ -244,7 +244,8 @@ function ExportButton() {
 
 export function StatsView() {
   const [days, setDays] = useState<number | null>(30);
-  const [bookId, setBookId] = useState<number | null>(null);
+  /** "" all books, "drills" drill sessions, or a book id. */
+  const [scope, setScope] = useState<string>("");
   const [books, setBooks] = useState<Book[]>([]);
   const [report, setReport] = useState<StatsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -257,7 +258,7 @@ export function StatsView() {
   useEffect(() => {
     let cancelled = false;
     whenSavesSettled()
-      .then(() => getStats(days, bookId))
+      .then(() => (scope === "drills" ? getStats(days, null, true) : getStats(days, scope === "" ? null : Number(scope))))
       .then((r) => {
         if (!cancelled) {
           setReport(r);
@@ -268,7 +269,7 @@ export function StatsView() {
     return () => {
       cancelled = true;
     };
-  }, [days, bookId]);
+  }, [days, scope]);
 
   const keyRows = useMemo(() => (report ? aggregateKeys(report.keys) : []), [report]);
   const weakest = useMemo(
@@ -312,11 +313,12 @@ export function StatsView() {
         </div>
         <select
           className="book-filter"
-          value={bookId ?? ""}
-          onChange={(e) => setBookId(e.target.value === "" ? null : Number(e.target.value))}
+          value={scope}
+          onChange={(e) => setScope(e.target.value)}
           aria-label="Book"
         >
           <option value="">All books</option>
+          <option value="drills">Drills</option>
           {books.map((b) => (
             <option key={b.id} value={b.id}>
               {b.title}

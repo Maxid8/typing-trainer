@@ -890,3 +890,69 @@ button.secondary:hover:not(:disabled) {
   color: var(--bg);
   background: var(--caret);
 }
+
+/* ---- Drill (design 8.4) ---- */
+
+.drill-button {
+  margin-left: 8px;
+}
+
+.drill-card {
+  max-width: 640px;
+  width: 100%;
+  margin: 24px auto 0;
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 24px 28px;
+  user-select: text;
+}
+
+.drill-card h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #efefef;
+}
+
+.drill-card p {
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.drill-sub {
+  color: var(--muted);
+}
+
+.drill-targets p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.drill-label {
+  width: 96px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.drill-targets kbd,
+.drill-result kbd {
+  font-family: var(--font-type);
+  font-size: 15px;
+  background: #2a2e37;
+  border-radius: 4px;
+  padding: 2px 8px;
+  white-space: pre;
+}
+
+.drill-result {
+  margin: 12px 0 4px;
+}
+
+.drill-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}

@@ -119,6 +119,7 @@ pub fn list_books(conn: &Connection) -> Result<Vec<Book>, AppError> {
                     AND EXISTS (SELECT 1 FROM sessions s WHERE s.passage_id = p.id AND s.completed = 1)),
                 g.passage_id, g.char_pos, g.updated_at_ms
          FROM books b LEFT JOIN progress g ON g.book_id = b.id
+         WHERE b.kind = 'book'
          ORDER BY g.updated_at_ms IS NULL, g.updated_at_ms DESC, b.id",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -272,12 +273,17 @@ fn upsert_progress(conn: &Connection, book_id: i64, passage_id: i64, char_pos: i
 
 /// The bookmark after a saved session: the saved end, or the next passage of
 /// the book when the passage was finished (the end of the book stays put).
+/// A drill never moves a bookmark (design 8.4).
 fn progress_after_save(conn: &Connection, s: &NewSession, ended_at_ms: i64) -> rusqlite::Result<()> {
-    let (book_id, chapter_idx, idx): (i64, i64, i64) = conn.query_row(
-        "SELECT c.book_id, c.idx, p.idx FROM passages p JOIN chapters c ON c.id = p.chapter_id WHERE p.id = ?1",
+    let (book_id, chapter_idx, idx, kind): (i64, i64, i64, String) = conn.query_row(
+        "SELECT c.book_id, c.idx, p.idx, b.kind FROM passages p JOIN chapters c ON c.id = p.chapter_id
+         JOIN books b ON b.id = c.book_id WHERE p.id = ?1",
         [s.passage_id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
+    if kind == "drill" {
+        return Ok(());
+    }
     let next: Option<i64> = if s.completed {
         conn.query_row(
             "SELECT p.id FROM passages p JOIN chapters c ON c.id = p.chapter_id

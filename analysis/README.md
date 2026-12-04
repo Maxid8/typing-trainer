@@ -3,7 +3,7 @@
 `typing_analysis.ipynb` reads a CSV export of the app with DuckDB, stores it as Parquet
 partitioned by day, checks that it reproduces the app's numbers, and adds analyses the
 Stats tab does not have: a rolling speed trend, the interval distribution, whether errors
-come from rushing, and a learning curve. Design: [docs/design.md](../docs/design.md) section 7.6.
+come from rushing, a learning curve, and whether drills help. Design: [docs/design.md](../docs/design.md) section 7.6.
 
 ## Setup (Windows)
 
@@ -35,11 +35,14 @@ Headless run, for example to check that everything still works:
 
 | File | One row per | Notes |
 |---|---|---|
-| `books.csv` | book | Title, author, source, bundled flag. |
+| `books.csv` | book | Title, author, source, `kind` (`book` or the hidden `drill` book), bundled flag. |
 | `passages.csv` | passage | Ids, chapter and position, length. **No text.** |
 | `sessions.csv` | saved session | As in the app, plus `local_day` and `sitting_id`. |
 | `keystrokes.csv` | keystroke | The app's `v_keystroke_facts` view: intervals, `clean`, `error_type`. |
-| `manifest.json` | export | Format version, the D18 thresholds, row counts, and the app's all-time KPIs for the check. |
+| `drills.csv` | drill | When, and from which book (empty: all books). |
+| `drill_targets.csv` | drill target | The weak pair or key, its 30-day value and weakness (D21). |
+| `drill_sources.csv` | drill sentence | Source passage and character range. **No text.** |
+| `manifest.json` | export | Format version (2), the D18 thresholds, row counts, and the app's all-time KPIs of book sessions for the check. |
 
 ## Privacy
 

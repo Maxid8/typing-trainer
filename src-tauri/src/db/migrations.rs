@@ -3,7 +3,7 @@
 
 use rusqlite::{Connection, Transaction};
 
-use super::{analytics, seed, AppError};
+use super::{analytics, drill, seed, AppError};
 
 type Migration = fn(&Transaction) -> rusqlite::Result<()>;
 
@@ -13,6 +13,7 @@ const MIGRATIONS: &[Migration] = &[
     seed::m002_builtin_passages,
     m003_session_passage_index,
     analytics::m004_analysis_views,
+    drill::m005_drills,
 ];
 
 pub fn latest_version() -> i64 {

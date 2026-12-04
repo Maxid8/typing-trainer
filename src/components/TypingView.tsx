@@ -24,6 +24,8 @@ interface Props {
   onNext: () => void;
   /** Called after a successful save. */
   onSaved?: (passageId: number, payload: SessionPayload) => void;
+  /** What Enter does after the end, for the help line. */
+  nextLabel?: string;
 }
 
 const TICK_MS = 200;
@@ -48,7 +50,7 @@ function initialState(text: string, startPos: number): EngineState {
   return startPos > 0 && startPos < text.length ? rewindTo(fresh, startPos) : fresh;
 }
 
-export function TypingView({ passageId, text, startPos, title, position, onNext, onSaved }: Props) {
+export function TypingView({ passageId, text, startPos, title, position, onNext, onSaved, nextLabel = "next passage" }: Props) {
   // The ref is the source of truth, so fast key events never see a stale state.
   // React state mirrors it for rendering.
   const engineRef = useRef<EngineState>(initialState(text, startPos));
@@ -235,7 +237,7 @@ export function TypingView({ passageId, text, startPos, title, position, onNext,
         <span>
           {finished ? (
             <>
-              <kbd>Enter</kbd> next passage <span className="sep" /> <kbd>Esc</kbd> retry
+              <kbd>Enter</kbd> {nextLabel} <span className="sep" /> <kbd>Esc</kbd> retry
             </>
           ) : started ? (
             <>

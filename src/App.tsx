@@ -5,6 +5,7 @@ import { HistoryView } from "./components/HistoryView";
 import { StatsView } from "./components/StatsView";
 import { LibraryView } from "./components/LibraryView";
 import { ChapterPanel } from "./components/ChapterPanel";
+import { DrillView } from "./components/DrillView";
 import {
   getPassage,
   listBooks,
@@ -50,6 +51,8 @@ function App() {
   const [passage, setPassage] = useState<PassageText | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** F5a: a drill replaces the book text until it ends. */
+  const [drilling, setDrilling] = useState(false);
   const nonce = useRef(0);
 
   const openBook = useCallback(async (b: Book) => {
@@ -84,6 +87,8 @@ function App() {
   }, [openBook]);
 
   const current = passages[cursor.index] ?? null;
+  const currentIdRef = useRef<number | null>(null);
+  currentIdRef.current = current?.id ?? null;
 
   // Load the text of the current passage.
   useEffect(() => {
@@ -125,9 +130,35 @@ function App() {
   }, [passages.length]);
 
   const onSaved = useCallback((passageId: number, payload: SessionPayload) => {
-    if (!payload.completed) return;
-    setPassages((ps) => ps.map((p) => (p.id === passageId ? { ...p, done: true } : p)));
+    if (payload.completed) {
+      setPassages((ps) => ps.map((p) => (p.id === passageId ? { ...p, done: true } : p)));
+    } else if (passageId === currentIdRef.current) {
+      // Remember the saved end, so the view resumes there when it is shown again
+      // (after another tab or a drill). The nonce stays, so nothing remounts now.
+      setCursor((c) => ({ ...c, startPos: payload.endPos }));
+    }
   }, []);
+
+  // Leaving a drill reopens the book at its bookmark.
+  const exitDrill = useCallback(async () => {
+    setDrilling(false);
+    if (!book) return;
+    try {
+      await whenSavesSettled();
+      const fresh = (await listBooks()).find((b) => b.id === book.id);
+      if (fresh) await openBook(fresh);
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [book, openBook]);
+
+  const changeView = useCallback(
+    (v: View) => {
+      if (v !== "practice" && drilling) exitDrill();
+      setView(v);
+    },
+    [drilling, exitDrill],
+  );
 
   // Closing the window: save the open session first, but never block closing
   // for more than CLOSE_SAVE_TIMEOUT_MS.
@@ -163,7 +194,7 @@ function App() {
     <main className="app">
       <nav className="topbar">
         <div className="topbar-left">
-          {view === "practice" ? (
+          {view === "practice" && !drilling ? (
             <button
               className="icon-button"
               title="Chapters (Ctrl+B)"
@@ -177,6 +208,16 @@ function App() {
           <h1 className="brand">
             typing<span>trainer</span>
           </h1>
+          {view === "practice" && book ? (
+            <button
+              className="secondary drill-button"
+              title={drilling ? "Back to the book" : "Practise your weak letter pairs and keys on sentences from this book"}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => (drilling ? exitDrill() : setDrilling(true))}
+            >
+              {drilling ? "Exit drill" : "Drill"}
+            </button>
+          ) : null}
         </div>
         <div className="tabs" role="tablist">
           {VIEWS.map((v) => (
@@ -187,7 +228,7 @@ function App() {
               className={view === v.id ? "tab active" : "tab"}
               // Keep keyboard focus off the button, so Space never "clicks" it while typing.
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setView(v.id)}
+              onClick={() => changeView(v.id)}
             >
               {v.label}
             </button>
@@ -209,6 +250,10 @@ function App() {
         <HistoryView />
       ) : view === "stats" ? (
         <StatsView />
+      ) : drilling && book ? (
+        <div className="practice">
+          <DrillView bookId={book.id} onExit={exitDrill} />
+        </div>
       ) : (
         <div className="practice">
           {panelOpen && book ? (

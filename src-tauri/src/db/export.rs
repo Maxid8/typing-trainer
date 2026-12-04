@@ -16,13 +16,14 @@ use super::stats::{self, Filter, Kpi};
 use super::AppError;
 
 /// Bumped when a file or column changes, so the notebook can refuse an old export.
-pub const EXPORT_FORMAT: i64 = 1;
+/// 2: `books.kind` and the drill files (F5a).
+pub const EXPORT_FORMAT: i64 = 2;
 
 /// (file name, query). Column names in the query become the CSV header.
 const FILES: &[(&str, &str)] = &[
     (
         "books.csv",
-        "SELECT id AS book_id, title, author, lang, source_type,
+        "SELECT id AS book_id, title, author, lang, source_type, kind,
                 CASE WHEN file_hash LIKE 'bundled:%' THEN 1 ELSE 0 END AS bundled, imported_at_ms
          FROM books ORDER BY id",
     ),
@@ -46,6 +47,19 @@ const FILES: &[(&str, &str)] = &[
         "SELECT session_id, seq, passage_id, book_id, at_ms, t_ms, pos, expected, typed, correct,
                 local_day, local_hour, prev_expected, next_expected, interval_ms, clean, error_type
          FROM v_keystroke_facts ORDER BY session_id, seq",
+    ),
+    (
+        "drills.csv",
+        "SELECT passage_id, created_at_ms, tz_offset_min, source_book_id FROM drills ORDER BY passage_id",
+    ),
+    (
+        "drill_targets.csv",
+        "SELECT passage_id, kind, unit, n, value, overall, weakness FROM drill_targets
+         ORDER BY passage_id, kind, unit",
+    ),
+    (
+        "drill_sources.csv",
+        "SELECT passage_id, seq, source_passage_id, start, end FROM drill_sources ORDER BY passage_id, seq",
     ),
 ];
 
@@ -121,7 +135,7 @@ fn write_all(conn: &Connection, dir: &Path, now_ms: i64) -> Result<Vec<ExportedF
         files.push(ExportedFile { name: (*name).to_string(), rows });
     }
     let schema_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    let all = Filter { from_ms: 0, to_ms: i64::MAX, book_id: None };
+    let all = Filter { from_ms: 0, to_ms: i64::MAX, book_id: None, drills: false };
     let manifest = Manifest {
         export_format: EXPORT_FORMAT,
         schema_version,
@@ -245,6 +259,9 @@ mod tests {
                 ("passages.csv".into(), repo_passages(&conn)),
                 ("sessions.csv".into(), 1),
                 ("keystrokes.csv".into(), 11),
+                ("drills.csv".into(), 0),
+                ("drill_targets.csv".into(), 0),
+                ("drill_sources.csv".into(), 0),
             ]
         );
         for f in &rep.files {

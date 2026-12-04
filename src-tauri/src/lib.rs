@@ -40,6 +40,8 @@ pub fn run() {
             commands::list_sessions,
             commands::get_stats,
             commands::export_csv,
+            commands::create_drill,
+            commands::drill_result,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -6,6 +6,7 @@ use tauri::State;
 
 use crate::db::repo::{self, Book, Chapter, NewSession, PassageMeta, PassageText, SessionRow};
 use crate::import::{self, ImportReport};
+use crate::db::drill::{self, DrillPlan, TargetResult};
 use crate::db::export::{self, ExportReport};
 use crate::db::stats::{self, StatsReport};
 use crate::db::{AppError, Db};
@@ -78,10 +79,16 @@ pub fn list_sessions(db: State<Db>, limit: i64) -> Result<Vec<SessionRow>, AppEr
 
 /// `days`: 7 or 30 for a recent window, None for all time.
 #[tauri::command]
-pub fn get_stats(db: State<Db>, days: Option<i64>, book_id: Option<i64>) -> Result<StatsReport, AppError> {
+/// `drills`: drill sessions only (design 8.3); otherwise book sessions only.
+pub fn get_stats(
+    db: State<Db>,
+    days: Option<i64>,
+    book_id: Option<i64>,
+    drills: bool,
+) -> Result<StatsReport, AppError> {
     let now = now_ms()?;
     let conn = lock(&db)?;
-    stats::report(&conn, days, book_id, now)
+    stats::report(&conn, days, book_id, drills, now)
 }
 
 /// Async, so a large export does not block the UI thread.
@@ -90,4 +97,18 @@ pub async fn export_csv(db: State<'_, Db>, dir: String) -> Result<ExportReport, 
     let now = now_ms()?;
     let conn = lock(&db)?;
     export::export_csv(&conn, std::path::Path::new(&dir), now)
+}
+
+/// Plans and stores a drill from the current book (design 8.2). Async: it scans the book.
+#[tauri::command]
+pub async fn create_drill(db: State<'_, Db>, book_id: i64, tz_offset_min: i64) -> Result<DrillPlan, AppError> {
+    let now = now_ms()?;
+    let mut conn = lock(&db)?;
+    drill::create_drill(&mut conn, book_id, now, tz_offset_min)
+}
+
+#[tauri::command]
+pub fn drill_result(db: State<Db>, passage_id: i64) -> Result<Vec<TargetResult>, AppError> {
+    let conn = lock(&db)?;
+    drill::drill_result(&conn, passage_id)
 }

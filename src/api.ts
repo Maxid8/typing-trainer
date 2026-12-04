@@ -127,9 +127,9 @@ export interface StatsReport {
   minSamples: { key: number; bigram: number; hourSessions: number; fatigueSittings: number };
 }
 
-/** `days`: 7, 30 or null for all time. */
-export const getStats = (days: number | null, bookId: number | null) =>
-  invoke<StatsReport>("get_stats", { days, bookId });
+/** `days`: 7, 30 or null for all time. `drills`: drill sessions only, otherwise book sessions only. */
+export const getStats = (days: number | null, bookId: number | null, drills = false) =>
+  invoke<StatsReport>("get_stats", { days, bookId, drills });
 
 export interface ExportReport {
   dir: string;
@@ -138,3 +138,34 @@ export interface ExportReport {
 
 /** Writes the CSV export into a new folder inside `dir` (design 7.6). */
 export const exportCsv = (dir: string) => invoke<ExportReport>("export_csv", { dir });
+
+// Drills (design 8.1 to 8.4). Mirrors db::drill.
+
+export interface DrillTarget {
+  kind: "bigram" | "key";
+  unit: string;
+  n: number;
+  /** Mean clean interval in ms (bigram) or error rate (key) over 30 days. */
+  value: number;
+  overall: number;
+  weakness: number;
+}
+
+export type DrillPlan =
+  | { status: "notEnoughData"; cleanKeystrokes: number; needed: number }
+  | { status: "noWeakUnits" }
+  | { status: "noSentences" }
+  | { status: "ready"; passage: PassageText; targets: DrillTarget[]; allBooks: boolean };
+
+export interface DrillTargetResult {
+  kind: "bigram" | "key";
+  unit: string;
+  before: number;
+  inDrill: number | null;
+  nInDrill: number;
+}
+
+export const createDrill = (bookId: number) =>
+  invoke<DrillPlan>("create_drill", { bookId, tzOffsetMin: -new Date().getTimezoneOffset() });
+
+export const drillResult = (passageId: number) => invoke<DrillTargetResult[]>("drill_result", { passageId });

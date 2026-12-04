@@ -321,7 +321,71 @@ Sessions are short (one passage at most), so fatigue is measured over a sitting:
 - Beyond the Stats tab: rolling WPM trend, interval distribution, intervals before wrong and correct keystrokes (rushing or uncertainty), and a learning curve against cumulative practice time.
 - Committed notebook outputs show aggregates only, never passage text, because user books can be copyrighted.
 
-## 8. Testing
+## 8. Adaptive practice and practice blocks (F5)
+
+Three parts, in this order:
+- F5a: adaptive drills from the user's own books (D20, D21).
+- F5b: practice blocks, the pomodoro module (D22).
+- F5c: Project Gutenberg browser (D23). It starts only after its access rules are checked.
+
+### 8.1 Weak units (F5a)
+
+The app picks what to practise from the facts view (7.1), over the last 30 days:
+
+| Unit | Raw measure | Minimum |
+|---|---|---|
+| Bigram | Mean clean interval of (`prev_expected`, `expected`) | 10 clean occurrences |
+| Key | Error rate of `expected` | 20 keystrokes |
+
+Small samples are pulled towards the user's overall value, so a pair seen 10 times does not outrank a pair seen 200 times by luck:
+
+`shrunk = (n * unit_mean + K * overall_mean) / (n + K)`, with K = 20 (D21).
+
+A unit's weakness is `shrunk / overall_mean`: 1.0 is average, 1.5 means 50% slower (or 50% more errors). A drill targets the 5 weakest bigrams and the 3 weakest keys with weakness above 1.1. Units made only of spaces and punctuation are skipped for keys, but bigrams like `␣t` stay: the move from a word to the next is a real skill.
+
+Without enough data (fewer than 2000 clean keystrokes in 30 days) the Drill view says so and offers normal practice.
+
+### 8.2 Choosing sentences (F5a)
+
+- Source: sentences of the current book (D20). Sentences come from passage text with the engine's sentence rule (5), so drill text is real prose, not word lists.
+- Candidates: 40 to 300 characters. Sentences used in a drill in the last 7 days are skipped.
+- Score of a sentence: sum over target occurrences of the target's weakness minus 1, divided by the sentence length. Dense sentences win.
+- A drill takes the best sentences, at most one per passage so the text does not repeat one scene, until it reaches about 600 characters (the passage limit, 4.3). Sentences keep their book order, so the drill reads naturally.
+- If the current book gives fewer than 3 candidates, all books are used.
+
+### 8.3 Storage (F5a, D20)
+
+- A drill is stored as a passage of a hidden book (`books.kind = 'drill'`, migration 5), one chapter per local day. Sessions, keystrokes, the facts view, the Stats tab and the export work unchanged.
+- The hidden book is left out of the library, of reading progress and of the "All books" filter of the Stats tab. A "Drills" choice in the book filter shows drill sessions only. The manifest KPIs of the export are book sessions only, like "All books".
+- The export (format 2) adds `books.kind`, `drills.csv`, `drill_targets.csv` and `drill_sources.csv` (ranges only, no text). The notebook compares each targeted pair before and after its first drill, in book sessions.
+- `drills(passage_id, created_at_ms, tz_offset_min, source_book_id)` and `drill_targets(passage_id, kind, unit, n, value, overall, weakness)` (migration 5): what the drill aimed at and how weak it was at that time. This makes the effect measurable: the speed of a target pair in normal reading before and after its drills (notebook, F5a).
+- Each drill sentence records its source (`drill_sources(passage_id, seq, source_passage_id, start, end)`), so recently used sentences can be skipped.
+
+### 8.4 Drill view (F5a)
+
+- A "Drill" button next to the practice text. The view first shows the targets ("Slow pairs: ␣t st ng · Error keys: y p") and a start hint, then the normal typing view with the drill text.
+- After the drill: the drill's mean interval for each target pair and the error rate for each target key, next to their 30-day values. Short sample, so labelled "this drill", not as a trend.
+- A drill never moves the reading bookmark.
+
+### 8.5 Practice blocks (F5b, D22)
+
+- Optional: "Start block" begins a block; without it, practice works as now.
+- Settings (new `settings` key/value table, migration 6): block length (default 25 min), break length (5 min), daily goal (4 blocks).
+- Only active typing counts: the block clock is the sum of the block's session durations plus the open session's time. A 10 s idle stop (D10) pauses the block too.
+- When the block time is reached, the session ends at the next sentence end, then the break starts. Hard stops in the middle of a word would cost a sentence (D10).
+- Break: a screen with a countdown. Typing is locked; "Skip break" ends it. At the end of the break a Windows notification appears if the window is not in front (`tauri-plugin-notification`, version checked when added).
+- The top bar shows blocks done today against the goal.
+- Data: `practice_blocks(id, started_at_ms, ended_at_ms, tz_offset_min, planned_ms, active_ms, completed, break_skipped)` and `sessions.block_id` (nullable, migration 6). The export gets `blocks.csv` and `sessions.block_id` (export format 2).
+- Analysis: speed by minute within a block, and the first minutes after a break against the last minutes before it (notebook).
+
+### 8.6 Project Gutenberg browser (F5c, D23)
+
+- Search English books by title or author, see download counts, and import one with a click. The import reuses the bundled-book path: Gutenberg header and license removed (4.4), stored with the key `gutenberg:pg<id>`, so a book is never imported twice.
+- Network access happens only in this view, only on a user action. It is the app's first network feature: the privacy section and the README say so.
+- Requests go from Rust with the Windows certificate store (native TLS), so they also work behind TLS-inspecting proxies.
+- Open before F5c starts: Project Gutenberg's robot access and terms of use pages, and the Gutendex service, could not be read on 2026-12-04 (site maintenance; Gutendex refused automated requests). D23 stays proposed until they are checked.
+
+## 9. Testing
 
 - Typing engine: Vitest. Fixed timestamps. Tests are checked by breaking the code on purpose.
 - Rust: `cargo test` for the EPUB reader, normalizer and chunker (D12):
@@ -330,11 +394,11 @@ Sessions are short (one passage at most), so fatigue is measured over a sitting:
 - Database: migrations on an in-memory database (fresh and re-run). Rollback of `save_session` on error. Validation rejects bad input. History order.
 - Manual end-to-end: import, type with errors, check stats, restart, check the bookmark.
 
-## 9. Privacy
+## 10. Privacy
 
-All data is local. No network calls, except the optional Gutenberg browser (F5). No telemetry.
+All data is local. No network calls, except the optional Gutenberg browser (F5c, 8.6), and only on a user action. No telemetry.
 
-## 10. Known limitations
+## 11. Known limitations
 
 - An unsigned installer triggers a Windows SmartScreen warning. Code signing is optional and deferred.
 - Text extracted from a PDF is never perfect. F6 adds an import preview so the user can exclude pages.

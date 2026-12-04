@@ -21,13 +21,22 @@ pub struct Filter {
     pub from_ms: i64,
     pub to_ms: i64,
     pub book_id: Option<i64>,
+    /// Drill sessions only (D20). Otherwise book sessions only.
+    pub drills: bool,
 }
 
-/// Session ids in the filter, as a subquery with params ?1 (from), ?2 (to), ?3 (book).
+impl Filter {
+    fn kind(&self) -> &'static str {
+        if self.drills { "drill" } else { "book" }
+    }
+}
+
+/// Session ids in the filter, as a subquery with params ?1 (from), ?2 (to), ?3 (book), ?4 (book kind).
 const FILTERED_SESSIONS: &str = "SELECT s.id FROM sessions s
     JOIN passages p ON p.id = s.passage_id
     JOIN chapters c ON c.id = p.chapter_id
-    WHERE s.started_at_ms >= ?1 AND s.started_at_ms < ?2 AND (?3 IS NULL OR c.book_id = ?3)";
+    JOIN books b ON b.id = c.book_id
+    WHERE s.started_at_ms >= ?1 AND s.started_at_ms < ?2 AND (?3 IS NULL OR c.book_id = ?3) AND b.kind = ?4";
 
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -136,8 +145,8 @@ fn ratio(part: f64, whole: f64) -> Option<f64> {
     (whole > 0.0).then(|| part / whole)
 }
 
-fn fp(f: &Filter) -> (i64, i64, Option<i64>) {
-    (f.from_ms, f.to_ms, f.book_id)
+fn fp(f: &Filter) -> (i64, i64, Option<i64>, &'static str) {
+    (f.from_ms, f.to_ms, f.book_id, f.kind())
 }
 
 pub fn kpi(conn: &Connection, f: &Filter) -> Result<Kpi, AppError> {
@@ -147,7 +156,7 @@ pub fn kpi(conn: &Connection, f: &Filter) -> Result<Kpi, AppError> {
                     COALESCE(SUM(keystroke_count), 0), COALESCE(SUM(errors), 0)
              FROM sessions WHERE id IN ({FILTERED_SESSIONS})"
         ),
-        params![f.from_ms, f.to_ms, f.book_id],
+        params![f.from_ms, f.to_ms, f.book_id, f.kind()],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
     Ok(Kpi {
@@ -163,11 +172,11 @@ fn session_points(conn: &Connection, f: &Filter) -> Result<Vec<SessionPoint>, Ap
     let mut stmt = conn.prepare(&format!(
         "SELECT * FROM (
              SELECT id, started_at_ms, end_pos - start_pos, wpm, accuracy FROM sessions
-             WHERE id IN ({FILTERED_SESSIONS}) ORDER BY started_at_ms DESC, id DESC LIMIT ?4
+             WHERE id IN ({FILTERED_SESSIONS}) ORDER BY started_at_ms DESC, id DESC LIMIT ?5
          ) ORDER BY started_at_ms, id"
     ))?;
-    let (a, b, c) = fp(f);
-    let rows = stmt.query_map(params![a, b, c, MAX_SESSION_POINTS], |r| {
+    let (a, b, c, d) = fp(f);
+    let rows = stmt.query_map(params![a, b, c, d, MAX_SESSION_POINTS], |r| {
         Ok(SessionPoint {
             id: r.get(0)?,
             started_at_ms: r.get(1)?,
@@ -186,7 +195,7 @@ fn daily(conn: &Connection, f: &Filter) -> Result<Vec<DayPoint>, AppError> {
          FROM sessions WHERE id IN ({FILTERED_SESSIONS})
          GROUP BY day ORDER BY day"
     ))?;
-    let rows = stmt.query_map(params![f.from_ms, f.to_ms, f.book_id], |r| {
+    let rows = stmt.query_map(params![f.from_ms, f.to_ms, f.book_id, f.kind()], |r| {
         let (ms, chars, ks, err): (i64, i64, i64, i64) = (r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
         Ok(DayPoint {
             day: r.get(0)?,
@@ -206,7 +215,7 @@ fn keys(conn: &Connection, f: &Filter) -> Result<Vec<KeyStat>, AppError> {
          FROM v_keystroke_facts WHERE session_id IN ({FILTERED_SESSIONS})
          GROUP BY expected ORDER BY expected"
     ))?;
-    let rows = stmt.query_map(params![f.from_ms, f.to_ms, f.book_id], |r| {
+    let rows = stmt.query_map(params![f.from_ms, f.to_ms, f.book_id, f.kind()], |r| {
         Ok(KeyStat { key: r.get(0)?, n: r.get(1)?, errors: r.get(2)?, clean_n: r.get(3)?, mean_ms: r.get(4)? })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -218,11 +227,11 @@ fn bigrams(conn: &Connection, f: &Filter) -> Result<Vec<BigramStat>, AppError> {
          FROM v_keystroke_facts
          WHERE clean = 1 AND prev_expected IS NOT NULL AND session_id IN ({FILTERED_SESSIONS})
          GROUP BY prev_expected, expected
-         HAVING n >= ?4
-         ORDER BY mean_ms DESC LIMIT ?5"
+         HAVING n >= ?5
+         ORDER BY mean_ms DESC LIMIT ?6"
     ))?;
-    let (a, b, c) = fp(f);
-    let rows = stmt.query_map(params![a, b, c, MIN_BIGRAM_SAMPLE, TOP_BIGRAMS], |r| {
+    let (a, b, c, d) = fp(f);
+    let rows = stmt.query_map(params![a, b, c, d, MIN_BIGRAM_SAMPLE, TOP_BIGRAMS], |r| {
         Ok(BigramStat { first: r.get(0)?, second: r.get(1)?, n: r.get(2)?, mean_ms: r.get(3)? })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -234,7 +243,7 @@ fn error_types(conn: &Connection, f: &Filter) -> Result<Vec<CountStat>, AppError
          WHERE error_type IS NOT NULL AND session_id IN ({FILTERED_SESSIONS})
          GROUP BY error_type ORDER BY COUNT(*) DESC, error_type"
     ))?;
-    let rows = stmt.query_map(params![f.from_ms, f.to_ms, f.book_id], |r| {
+    let rows = stmt.query_map(params![f.from_ms, f.to_ms, f.book_id, f.kind()], |r| {
         Ok(CountStat { name: r.get(0)?, n: r.get(1)? })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -254,10 +263,10 @@ fn fatigue(conn: &Connection, f: &Filter) -> Result<Vec<MinutePoint>, AppError> 
          )
          SELECT minute, COUNT(DISTINCT sitting_id) AS sittings,
                 SUM(clean), SUM(CASE WHEN clean = 1 THEN interval_ms ELSE 0 END)
-         FROM x GROUP BY minute HAVING sittings >= ?4 ORDER BY minute"
+         FROM x GROUP BY minute HAVING sittings >= ?5 ORDER BY minute"
     ))?;
-    let (a, b, c) = fp(f);
-    let rows = stmt.query_map(params![a, b, c, MIN_FATIGUE_SITTINGS], |r| {
+    let (a, b, c, d) = fp(f);
+    let rows = stmt.query_map(params![a, b, c, d, MIN_FATIGUE_SITTINGS], |r| {
         let (chars, ms): (i64, i64) = (r.get(2)?, r.get(3)?);
         Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, chars, ms))
     })?;
@@ -278,7 +287,7 @@ fn hours(conn: &Connection, f: &Filter) -> Result<Vec<HourPoint>, AppError> {
          FROM sessions WHERE id IN ({FILTERED_SESSIONS})
          GROUP BY hour ORDER BY hour"
     ))?;
-    let rows = stmt.query_map(params![f.from_ms, f.to_ms, f.book_id], |r| {
+    let rows = stmt.query_map(params![f.from_ms, f.to_ms, f.book_id, f.kind()], |r| {
         let (ms, chars): (i64, i64) = (r.get(2)?, r.get(3)?);
         Ok(HourPoint { hour: r.get(0)?, sessions: r.get(1)?, wpm: wpm(chars as f64, ms as f64) })
     })?;
@@ -286,15 +295,21 @@ fn hours(conn: &Connection, f: &Filter) -> Result<Vec<HourPoint>, AppError> {
 }
 
 /// `days`: 7, 30, or None for all time.
-pub fn report(conn: &Connection, days: Option<i64>, book_id: Option<i64>, now_ms: i64) -> Result<StatsReport, AppError> {
+pub fn report(
+    conn: &Connection,
+    days: Option<i64>,
+    book_id: Option<i64>,
+    drills: bool,
+    now_ms: i64,
+) -> Result<StatsReport, AppError> {
     let (f, previous) = match days {
         Some(d) if d > 0 => {
             let from = now_ms - d * DAY_MS;
-            let f = Filter { from_ms: from, to_ms: i64::MAX, book_id };
-            let prev = Filter { from_ms: from - d * DAY_MS, to_ms: from, book_id };
+            let f = Filter { from_ms: from, to_ms: i64::MAX, book_id, drills };
+            let prev = Filter { from_ms: from - d * DAY_MS, to_ms: from, book_id, drills };
             (f, Some(prev))
         }
-        _ => (Filter { from_ms: 0, to_ms: i64::MAX, book_id }, None),
+        _ => (Filter { from_ms: 0, to_ms: i64::MAX, book_id, drills }, None),
     };
     Ok(StatsReport {
         kpi: kpi(conn, &f)?,
@@ -396,7 +411,7 @@ mod tests {
     }
 
     fn all(book_id: Option<i64>) -> Filter {
-        Filter { from_ms: 0, to_ms: i64::MAX, book_id }
+        Filter { from_ms: 0, to_ms: i64::MAX, book_id, drills: false }
     }
 
     #[test]
@@ -559,20 +574,20 @@ mod tests {
         let (_, other_pid) = book_with(&mut conn, TEXT);
         save(&mut conn, other_pid, TEXT, 0, &even(TEXT, 0, 6, 100), now - 2 * DAY_MS, 0);
         save(&mut conn, other_pid, TEXT, 0, &even(TEXT, 0, 6, 100), now - 9 * DAY_MS, 0);
-        let r = report(&conn, Some(7), Some(book), now).unwrap();
+        let r = report(&conn, Some(7), Some(book), false, now).unwrap();
         assert_eq!(r.kpi.sessions, 1);
         assert_eq!(r.previous.as_ref().unwrap().sessions, 1);
         assert!(r.kpi.wpm.unwrap() > r.previous.unwrap().wpm.unwrap());
         assert_eq!(r.sessions.len(), 1);
 
-        let all_time = report(&conn, None, Some(book), now).unwrap();
+        let all_time = report(&conn, None, Some(book), false, now).unwrap();
         assert_eq!(all_time.kpi.sessions, 2);
         assert!(all_time.previous.is_none());
 
-        let every_book = report(&conn, Some(7), None, now).unwrap();
+        let every_book = report(&conn, Some(7), None, false, now).unwrap();
         assert_eq!((every_book.kpi.sessions, every_book.previous.unwrap().sessions), (2, 2));
 
-        let other_book = report(&conn, None, Some(book + 100), now).unwrap();
+        let other_book = report(&conn, None, Some(book + 100), false, now).unwrap();
         assert_eq!(other_book.kpi.sessions, 0);
         assert_eq!(other_book.kpi.wpm, None);
     }
@@ -588,7 +603,7 @@ mod real_db {
         let Ok(path) = std::env::var("TT_DB") else { return };
         let conn = crate::db::open(std::path::Path::new(&path)).unwrap();
         let t = std::time::Instant::now();
-        let r = super::report(&conn, None, None, i64::MAX / 4).unwrap();
+        let r = super::report(&conn, None, None, false, i64::MAX / 4).unwrap();
         println!("report in {:?}", t.elapsed());
         println!("kpi {:?}", r.kpi);
         println!("sessions {} daily {} keys {} bigrams {} fatigue {} hours {}",
