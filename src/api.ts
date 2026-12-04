@@ -8,6 +8,7 @@ export interface Book {
   title: string;
   author: string | null;
   sourceType: string;
+  bundled: boolean;
   chapterCount: number;
   passageCount: number;
   doneCount: number;

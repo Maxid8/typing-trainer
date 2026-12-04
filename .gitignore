@@ -20,3 +20,6 @@ dist-ssr
 .DS_Store
 *.suo
 *.sw?
+
+# Raw Gutenberg downloads (license text inside, never committed)
+tools/gutenberg-cache/

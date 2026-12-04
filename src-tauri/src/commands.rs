@@ -14,7 +14,7 @@ fn lock(db: &Db) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>, AppE
     db.0.lock().map_err(|_| AppError::Internal("database lock poisoned".into()))
 }
 
-fn now_ms() -> Result<i64, AppError> {
+pub fn now_ms() -> Result<i64, AppError> {
     let d = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| AppError::Internal("system clock before 1970".into()))?;

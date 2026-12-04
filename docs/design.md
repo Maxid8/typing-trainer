@@ -94,6 +94,36 @@ Keeping the original punctuation is possible later. It needs a layout-aware chec
 - Passages never cross a chapter boundary. A passage never splits a word.
 - `char_count` is the character count after normalization, so it matches the JavaScript string length (all ASCII).
 
+### 4.4 Bundled books (F3b, D14, D15)
+
+Five public domain books ship with the app.
+
+| Book | Author (died) | Gutenberg no. |
+|---|---|---|
+| The Adventures of Sherlock Holmes | Arthur Conan Doyle (1930) | 1661 |
+| Pride and Prejudice | Jane Austen (1817) | 1342 |
+| Dracula | Bram Stoker (1912) | 345 |
+| The War of the Worlds | H. G. Wells (1946) | 36 |
+| Treasure Island | Robert Louis Stevenson (1894) | 120 |
+
+Build steps (run by hand, results committed):
+
+1. `tools/fetch-gutenberg.ps1` downloads the EPUBs from `https://www.gutenberg.org/cache/epub/<no>/pg<no>.epub` into `tools/gutenberg-cache/`. The folder is git-ignored, because the raw files contain the Project Gutenberg license.
+2. `cargo run --bin bundle-books -- ../tools/gutenberg-cache` reads each file with `EpubSource`, strips the boilerplate, checks the result and writes `src-tauri/bundled/books.json.gz`.
+
+Stripping rules:
+
+- Remove every paragraph up to and including the one that contains `*** START OF THE PROJECT GUTENBERG EBOOK`.
+- Remove the paragraph that contains `*** END OF THE PROJECT GUTENBERG EBOOK` and everything after it.
+- Remove chapters whose title contains "Gutenberg".
+- Then check: if any title, author, chapter title or paragraph still contains "gutenberg" (any case), the tool stops and names the place. Nothing is deleted silently; the rules are extended by hand.
+
+Data format: the stripped `RawBook` (not normalized, not chunked) as gzip-compressed JSON, embedded in the binary with `include_bytes!`. Normalization and chunking run when the books are loaded, so later normalizer changes apply to them too.
+
+Loading: at startup, after migrations. Each book has the key `bundled:pg<no>` in `books.file_hash`. A missing book is inserted in its own transaction. Existing bundled books are never updated or deleted, so typing history stays intact.
+
+The Library shows a "Bundled" label for these books.
+
 ## 5. Typing engine
 
 State: `text`, `pos`, `errorsAtPos`, `keystrokes[]`, `startedAt`.
@@ -176,7 +206,7 @@ Analysis views (F4): `v_key_error_rate`, `v_bigram_latency`, `v_daily_trend`, `v
 
 | Command | Purpose |
 |---|---|
-| `list_books()` | All books, with chapter and passage counts and reading progress (F3). |
+| `list_books()` | All books, with chapter and passage counts, reading progress (F3) and a `bundled` flag (F3b). |
 | `list_passages(book_id)` | Passages of a book in reading order: id, chapter, a 60 character preview, length and a done flag. No full text, because a novel has over 1000 passages. |
 | `get_passage(passage_id)` | F3. Full text of one passage, with its book and chapter title. |
 | `import_epub(path)` | F3. Runs the import pipeline. Returns an import report: book id, title, author, chapters, passages, characters, removed characters, and whether the book already existed. |

@@ -67,7 +67,10 @@ export function LibraryView({ currentBookId, onOpen }: Props) {
           return (
             <li key={b.id} className={b.id === currentBookId ? "book current" : "book"}>
               <div className="book-main">
-                <div className="book-title">{b.title}</div>
+                <div className="book-title">
+                  {b.title}
+                  {b.bundled ? <span className="badge">Bundled</span> : null}
+                </div>
                 <div className="book-meta">
                   {b.author ?? (b.sourceType === "builtin" ? "Built-in samples" : "Unknown author")}
                   {" · "}

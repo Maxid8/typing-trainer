@@ -1,6 +1,7 @@
 mod commands;
-mod db;
-mod import;
+// Public so the bundle-books tool can use the import pipeline.
+pub mod db;
+pub mod import;
 
 use std::sync::Mutex;
 
@@ -18,7 +19,13 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(DB_FILE);
             println!("Database: {}", path.display());
-            let conn = db::open(&path)?;
+            let mut conn = db::open(&path)?;
+            // Bundled books are optional: a failure is logged, the app still starts.
+            match import::bundled::seed_bundled(&mut conn, import::bundled::BUNDLED, commands::now_ms()?) {
+                Ok(0) => {}
+                Ok(n) => println!("Loaded {n} bundled books"),
+                Err(e) => eprintln!("Bundled books not loaded: {e}"),
+            }
             app.manage(db::Db(Mutex::new(conn)));
             Ok(())
         })

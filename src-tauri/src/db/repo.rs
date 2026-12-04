@@ -14,6 +14,8 @@ pub struct Book {
     pub title: String,
     pub author: Option<String>,
     pub source_type: String,
+    /// Shipped with the app (F3b, D15).
+    pub bundled: bool,
     pub chapter_count: i64,
     pub passage_count: i64,
     pub done_count: i64,
@@ -108,6 +110,7 @@ pub struct SessionRow {
 pub fn list_books(conn: &Connection) -> Result<Vec<Book>, AppError> {
     let mut stmt = conn.prepare(
         "SELECT b.id, b.title, b.author, b.source_type,
+                COALESCE(b.file_hash LIKE 'bundled:%', 0),
                 (SELECT COUNT(*) FROM chapters c WHERE c.book_id = b.id),
                 (SELECT COUNT(*) FROM passages p JOIN chapters c ON c.id = p.chapter_id
                   WHERE c.book_id = b.id),
@@ -124,12 +127,13 @@ pub fn list_books(conn: &Connection) -> Result<Vec<Book>, AppError> {
             title: r.get(1)?,
             author: r.get(2)?,
             source_type: r.get(3)?,
-            chapter_count: r.get(4)?,
-            passage_count: r.get(5)?,
-            done_count: r.get(6)?,
-            progress_passage_id: r.get(7)?,
-            progress_char_pos: r.get(8)?,
-            progress_updated_at_ms: r.get(9)?,
+            bundled: r.get(4)?,
+            chapter_count: r.get(5)?,
+            passage_count: r.get(6)?,
+            done_count: r.get(7)?,
+            progress_passage_id: r.get(8)?,
+            progress_char_pos: r.get(9)?,
+            progress_updated_at_ms: r.get(10)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

@@ -1,18 +1,19 @@
 //! Import pipeline (design section 4):
 //! BookSource -> RawBook -> normalizer -> chunker -> database.
 
+pub mod bundled;
 pub mod chunk;
 pub mod epub;
 pub mod normalize;
 
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::db::{repo, AppError};
 
 /// Output of every source format (EPUB now, PDF in F6).
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RawBook {
     pub title: String,
     pub author: Option<String>,
@@ -20,7 +21,7 @@ pub struct RawBook {
     pub chapters: Vec<RawChapter>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RawChapter {
     pub title: String,
     pub paragraphs: Vec<String>,

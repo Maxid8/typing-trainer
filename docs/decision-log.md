@@ -173,3 +173,20 @@ Context: the app should ship with five well-known books in different genres. Pro
 Decision: only authors who died before 1955, and no translations. Selection: The Adventures of Sherlock Holmes (Doyle), Pride and Prejudice (Austen), Dracula (Stoker), The War of the Worlds (Wells), Treasure Island (Stevenson). A tool script downloads them once, removes the Project Gutenberg header, license and every reference to Project Gutenberg, and runs them through the import pipeline. The app ships the result and loads it on first start.
 
 Consequences: the installer grows by a few MB. The tool script and the selection rule are documented, so the result is reproducible.
+
+## D15. Format and loading of the bundled books
+
+Status: accepted (2026-12-04)
+
+Options for the format:
+- The original EPUB files. Contain the Gutenberg license, which D14 removes. Would need a modified EPUB writer step.
+- The final passages (normalized and chunked). Smallest work at startup, but frozen: normalizer fixes would not reach them.
+- The stripped `RawBook` as gzip JSON. Small, readable, and runs through the same `prepare` step as user imports.
+
+Options for loading:
+- A SQL migration with the data. Migrations are immutable, and a few MB of SQL is hard to review.
+- A startup step keyed by `bundled:pg<no>`, insert if missing.
+
+Decision: gzip JSON of the stripped `RawBook` (`flate2`, MIT or Apache-2.0), embedded in the binary. A startup step inserts missing books. The bundled flag is derived from the key prefix, so no schema change is needed (the `source_type` CHECK constraint stays as it is).
+
+Consequences: the first start takes a little longer. A future app version with changed texts will not replace books that are already loaded. That is intended, because sessions point to their passages.
