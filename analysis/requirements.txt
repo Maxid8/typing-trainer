@@ -1,0 +1,7 @@
+# Notebook environment (design 7.6). Tested with Python 3.13 on Windows 11.
+duckdb==2.0.1
+pandas==3.1.2
+matplotlib==3.11.2
+jupyterlab==4.6.7
+ipykernel==7.4.0
+nbconvert==7.17.2

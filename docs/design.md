@@ -313,8 +313,12 @@ Sessions are short (one passage at most), so fatigue is measured over a sitting:
 
 ### 7.6 Export and notebook (F4b, D16)
 
-- The app exports `sessions.csv`, `keystrokes.csv` (the facts view) and `passages.csv` (ids, book, chapter, length; no text) to a folder the user chooses.
-- `analysis/` holds a DuckDB notebook that runs on Windows (Python, `duckdb`, Jupyter). It loads the CSV files, writes Parquet partitioned by day, and recomputes the app metrics. A check compares its WPM and accuracy with the app's values.
+- The Stats tab exports `books.csv`, `passages.csv` (ids, book, chapter, length; no text), `sessions.csv` (with `local_day` and `sitting_id`) and `keystrokes.csv` (the facts view) into a new folder `typing-trainer-export-<UTC time>Z` inside a folder the user chooses. An export never overwrites an older one.
+- All files come from one read transaction. A failed export removes its folder.
+- `manifest.json` holds the export format version, the schema version, the D18 thresholds, the row counts and the app's all-time KPIs.
+- `analysis/` holds a DuckDB notebook that runs on Windows (Python 3.13, pinned `requirements.txt`, Jupyter). It loads the CSV files with explicit column types (a keystroke can be `1` or a space), writes Parquet partitioned by `local_day`, and reads the rest from Parquet.
+- Checks in the notebook, as assertions: row counts match the manifest; WPM and accuracy match the app's values; accuracy from keystrokes matches the session totals; `interval_ms` and `clean` recomputed with a window function match the app's view.
+- Beyond the Stats tab: rolling WPM trend, interval distribution, intervals before wrong and correct keystrokes (rushing or uncertainty), and a learning curve against cumulative practice time.
 - Committed notebook outputs show aggregates only, never passage text, because user books can be copyrighted.
 
 ## 8. Testing

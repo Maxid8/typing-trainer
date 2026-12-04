@@ -23,3 +23,9 @@ dist-ssr
 
 # Raw Gutenberg downloads (license text inside, never committed)
 tools/gutenberg-cache/
+
+# Notebook: local exports, Parquet output and the virtual environment
+analysis/.venv/
+analysis/data/
+analysis/parquet/
+.ipynb_checkpoints/

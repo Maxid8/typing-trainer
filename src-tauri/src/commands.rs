@@ -6,6 +6,7 @@ use tauri::State;
 
 use crate::db::repo::{self, Book, Chapter, NewSession, PassageMeta, PassageText, SessionRow};
 use crate::import::{self, ImportReport};
+use crate::db::export::{self, ExportReport};
 use crate::db::stats::{self, StatsReport};
 use crate::db::{AppError, Db};
 
@@ -81,4 +82,12 @@ pub fn get_stats(db: State<Db>, days: Option<i64>, book_id: Option<i64>) -> Resu
     let now = now_ms()?;
     let conn = lock(&db)?;
     stats::report(&conn, days, book_id, now)
+}
+
+/// Async, so a large export does not block the UI thread.
+#[tauri::command]
+pub async fn export_csv(db: State<'_, Db>, dir: String) -> Result<ExportReport, AppError> {
+    let now = now_ms()?;
+    let conn = lock(&db)?;
+    export::export_csv(&conn, std::path::Path::new(&dir), now)
 }

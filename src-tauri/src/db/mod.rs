@@ -1,6 +1,7 @@
 //! SQLite storage (design doc section 6).
 
 pub mod analytics;
+pub mod export;
 mod keyboard;
 pub mod migrations;
 pub mod repo;

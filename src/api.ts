@@ -130,3 +130,11 @@ export interface StatsReport {
 /** `days`: 7, 30 or null for all time. */
 export const getStats = (days: number | null, bookId: number | null) =>
   invoke<StatsReport>("get_stats", { days, bookId });
+
+export interface ExportReport {
+  dir: string;
+  files: { name: string; rows: number }[];
+}
+
+/** Writes the CSV export into a new folder inside `dir` (design 7.6). */
+export const exportCsv = (dir: string) => invoke<ExportReport>("export_csv", { dir });

@@ -39,6 +39,7 @@ pub fn run() {
             commands::save_session,
             commands::list_sessions,
             commands::get_stats,
+            commands::export_csv,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

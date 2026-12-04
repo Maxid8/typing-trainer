@@ -2,7 +2,8 @@
 // number here is an aggregate of v_keystroke_facts or sessions.
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { getStats, listBooks, whenSavesSettled, type Book, type Kpi, type StatsReport } from "../api";
+import { open } from "@tauri-apps/plugin-dialog";
+import { exportCsv, getStats, listBooks, whenSavesSettled, type Book, type ExportReport, type Kpi, type StatsReport } from "../api";
 import { baseOption, EChart, VIZ, type ChartOption } from "./EChart";
 import { aggregateKeys, KeyboardHeatmap, type HeatMetric } from "./KeyboardHeatmap";
 
@@ -203,6 +204,42 @@ function errorTypeChart(r: StatsReport): ChartOption {
   };
 }
 
+// ---- Export ---------------------------------------------------------------------
+
+type ExportState = { kind: "idle" } | { kind: "busy" } | { kind: "done"; report: ExportReport } | { kind: "error"; message: string };
+
+function ExportButton() {
+  const [state, setState] = useState<ExportState>({ kind: "idle" });
+
+  async function onExport() {
+    const dir = await open({ directory: true, multiple: false, title: "Choose a folder for the export" });
+    if (typeof dir !== "string") return; // cancelled
+    setState({ kind: "busy" });
+    try {
+      await whenSavesSettled();
+      setState({ kind: "done", report: await exportCsv(dir) });
+    } catch (e) {
+      setState({ kind: "error", message: String(e) });
+    }
+  }
+
+  return (
+    <div className="export">
+      {state.kind === "done" ? (
+        <span className="import-result ok" title={state.report.dir}>
+          Exported {state.report.files.find((f) => f.name === "keystrokes.csv")?.rows ?? 0} keystrokes to{" "}
+          {state.report.dir.split(/[\\/]/).pop()}
+        </span>
+      ) : state.kind === "error" ? (
+        <span className="import-result error">Export failed: {state.message}</span>
+      ) : null}
+      <button className="secondary" onMouseDown={(e) => e.preventDefault()} onClick={onExport} disabled={state.kind === "busy"}>
+        {state.kind === "busy" ? "Exporting..." : "Export CSV"}
+      </button>
+    </div>
+  );
+}
+
 // ---- View ---------------------------------------------------------------------
 
 export function StatsView() {
@@ -286,6 +323,7 @@ export function StatsView() {
             </option>
           ))}
         </select>
+        <ExportButton />
       </div>
 
       {error ? <p className="notice error">Could not load statistics: {error}</p> : null}
